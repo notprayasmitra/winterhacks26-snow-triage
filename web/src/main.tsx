@@ -5,7 +5,6 @@ import {
   House,
   HardHat,
   LayoutDashboard,
-  FileText,
   Route,
   Download,
   CircleHelp,
@@ -36,16 +35,14 @@ import {
   defaults,
   fmt,
   randomRoads,
-  applyBulletin,
   stormDate,
   stormScenario,
   type Settings,
   type Scenario,
   type Plan,
   type Strategy,
-  type Bulletin,
 } from './model'
-import { demo, simulateDemo, parseDemo, sample } from './demo'
+import { demo, simulateDemo } from './demo'
 import * as api from './api'
 import Snowfall from './Snowfall'
 import storms from './storms.json'
@@ -173,9 +170,6 @@ function App() {
     [playing, setPlaying] = useState(false),
     [strategy, strategySet] = useState<Strategy>('optimized')
   const [selected, select] = useState('')
-  const [text, write] = useState(''),
-    [bulletin, parsed] = useState<Bulletin>(),
-    [parseError, problem] = useState('')
   const [loading, load] = useState(!!api.base)
   const preview = view === 'plan' && !!plan
   const report = plan && { s, c, plan }
@@ -185,7 +179,6 @@ function App() {
       item.edges.length === Object.keys(storms[0].hours).length &&
       item.edges.every((e) => e.id in storms[0].hours),
   )
-  const useBedrock = online && !api.local && !api.localStack
   const selectedResult = preview ? plan[strategy] : undefined
   const engine = plan?.meta?.engine
   function seek(h: number) {
@@ -231,9 +224,6 @@ function App() {
   }
   async function choose(next: Scenario, remote = online) {
     scenario(next)
-    parsed(undefined)
-    write('')
-    problem('')
     const config = defaults(next)
     change(config)
     await run(next, config, false, remote)
@@ -292,23 +282,6 @@ function App() {
       }
     return { closed, reopened, working, impact: access(s, closed) }
   }, [s, c, plan, strategy, time, preview])
-  async function submit() {
-    wait(true)
-    problem('')
-    parsed(undefined)
-    try {
-      const b = useBedrock ? await api.bulletin(s, text) : parseDemo(s, text)
-      const next = applyBulletin(s, b)
-      parsed(b)
-      scenario(next)
-      setList(list.map((item) => (item === s ? next : item)))
-      change({ ...c, closed: b.closed_road_ids })
-    } catch (e) {
-      problem((e as Error).message)
-    } finally {
-      wait(false)
-    }
-  }
   const review = () => {
     seek(0)
     show('plan')
@@ -331,6 +304,7 @@ function App() {
   ] as const
   return (
     <>
+      <div className="shell">
       <header>
         <div className="wrap header-inner">
           <button className="brand" disabled={busy} onClick={dashboard}>
@@ -349,10 +323,6 @@ function App() {
             >
               <Route />
               Recovery plan
-            </button>
-            <button disabled={busy} onClick={() => modal('bulletin')}>
-              <FileText />
-              Bulletins
             </button>
           </nav>
           <div className="row utilities">
@@ -568,6 +538,7 @@ function App() {
           </>
         )}
       </main>
+      </div>
       {dialog === 'scenario' && (
         <Dialog title="Choose scenario" close={() => open('')}>
           {list.map((item) => (
@@ -637,11 +608,11 @@ function App() {
           <p>
             {online
               ? api.local
-                ? 'The Python handlers in this repository load scenarios and run plans. Local bulletin edits apply only to this session.'
+                ? 'The Python handlers in this repository load scenarios and run plans.'
                 : api.localStack
-                  ? 'SAM Local handles scenarios and plans. Local bulletin matching uses road IDs.'
-                  : 'The planner uses your configured API. Bulletin submissions may update the shared scenario.'
-              : 'The browser runs a local simulation. Reloading resets the demo. Bulletin matching uses explicit road IDs.'}
+                  ? 'SAM Local handles scenarios and plans.'
+                  : 'The planner uses your configured API.'
+              : 'The browser runs a local simulation. Reloading resets the demo.'}
           </p>
           {engine && (
             <p>
@@ -696,102 +667,6 @@ function App() {
                   ? 'Reconnect to Python'
                   : 'Reconnect to API'}
             </button>
-          )}
-        </Dialog>
-      )}
-      {dialog === 'bulletin' && (
-        <Dialog title="Closure bulletin" busy={busy} close={() => open('')}>
-          {s.storm ? (
-            <>
-              <p>
-                Historical storms are temporary simulations. Switch to the current road network to apply
-                a bulletin.
-              </p>
-              <button
-                className="yellow"
-                onClick={() => {
-                  open('scenario')
-                }}
-              >
-                Choose scenario
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="row between">
-                <small>{useBedrock ? 'Amazon Bedrock' : 'Demo · Road ID matching'}</small>
-                <button
-                  className="plain"
-                  disabled={busy}
-                  onClick={() => {
-                    write(sample)
-                    parsed(undefined)
-                    problem('')
-                  }}
-                >
-                  Load example
-                </button>
-              </div>
-              <p>
-                {useBedrock
-                  ? 'Paste the SEOC bulletin below. Submission archives the text and applies extracted changes to the shared scenario.'
-                  : 'Use one update per line, e.g. “R8 blocked for 4 hours”. Edits stay in this session. Free-form extraction requires the AWS API.'}{' '}
-                This replaces manual road selections with the updated scenario.
-              </p>
-              <textarea
-                aria-label="Bulletin text"
-                disabled={busy}
-                placeholder="Paste closure bulletin…"
-                value={text}
-                onChange={(e) => {
-                  write(e.target.value)
-                  parsed(undefined)
-                  problem('')
-                }}
-              />
-              {parseError && <p role="alert">{parseError}</p>}
-              {bulletin ? (
-                <>
-                  <h3>{bulletin.dynamodb_updated ? 'Shared scenario updated' : 'Local updates'}</h3>
-                  <p>{bulletin.summary}</p>
-                  {useBedrock && !bulletin.dynamodb_updated && (
-                    <p role="alert">
-                      The API did not save this bulletin. Its road and time changes apply to this session
-                      only.
-                    </p>
-                  )}
-                  {bulletin.updates.map((u) => (
-                    <p key={u.road_id}>
-                      <b>
-                        {u.road_id} · {u.road_name}
-                      </b>
-                      <br />
-                      {u.status === 'blocked' ? 'Blocked · ' + u.clearance_hours + ' h' : 'Open'} —{' '}
-                      {u.reason}
-                    </p>
-                  ))}
-                  <button
-                    className="primary yellow"
-                    onClick={() => {
-                      open('')
-                      run()
-                    }}
-                  >
-                    Run optimization
-                    <ArrowRight />
-                  </button>
-                </>
-              ) : (
-                <button className="primary yellow" disabled={busy || !text.trim()} onClick={submit}>
-                  {busy
-                    ? 'Processing…'
-                    : useBedrock
-                      ? 'Submit & update scenario'
-                      : 'Apply local updates'}
-                  <ArrowRight />
-                </button>
-              )}
-            </>
           )}
         </Dialog>
       )}
