@@ -13,6 +13,9 @@ dependencies = [
 osm = ["osmnx>=2.0"]          # network/ graph building (heavy; not needed by the optimizer)
 plot = ["matplotlib>=3.9"]    # simulation/ plots
 aws = ["boto3>=1.35"]         # Bedrock / DynamoDB / S3 clients (Lambda runtime already ships boto3)
+gee = [
+    "earthengine-api>=1.7.57",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.3", "ruff>=0.8", "pre-commit>=4.0", "mypy>=1.13", "types-PyYAML"]
@@ -31,7 +34,9 @@ extend-exclude = ["web", ".aws-sam"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]  # long prose lines in docstrings/comments are fine; the formatter wraps code
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-q"

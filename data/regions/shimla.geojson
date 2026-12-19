@@ -1,0 +1,61 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Shimla",
+        "slug": "shimla",
+        "approximate": true,
+        "note": "Hand-drawn from lon/lat vertices; not an official boundary."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              76.98,
+              31.2
+            ],
+            [
+              77.05,
+              31.48
+            ],
+            [
+              77.35,
+              31.52
+            ],
+            [
+              77.75,
+              31.48
+            ],
+            [
+              78.02,
+              31.3
+            ],
+            [
+              78.05,
+              31.08
+            ],
+            [
+              77.75,
+              30.95
+            ],
+            [
+              77.4,
+              30.9
+            ],
+            [
+              77.12,
+              31.0
+            ],
+            [
+              76.98,
+              31.2
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lahaul and Spiti",
+        "slug": "lahaul_spiti",
+        "approximate": true,
+        "note": "Hand-drawn from lon/lat vertices; not an official boundary."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              77.2,
+              32.4
+            ],
+            [
+              77.15,
+              32.8
+            ],
+            [
+              77.5,
+              33.0
+            ],
+            [
+              78.0,
+              32.95
+            ],
+            [
+              78.45,
+              32.75
+            ],
+            [
+              78.75,
+              32.4
+            ],
+            [
+              78.7,
+              32.05
+            ],
+            [
+              78.4,
+              31.85
+            ],
+            [
+              78.0,
+              31.9
+            ],
+            [
+              77.8,
+              32.1
+            ],
+            [
+              77.6,
+              32.3
+            ],
+            [
+              77.4,
+              32.37
+            ],
+            [
+              77.2,
+              32.4
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

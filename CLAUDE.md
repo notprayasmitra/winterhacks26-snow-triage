@@ -17,7 +17,7 @@ midnight IST 20 Dec 2026 — **one working end-to-end demo beats breadth**.
 - Everything region-related is driven by `config/regions.yaml`.
 - Config/AWS creds come from env or `~/.aws`. **Never commit credentials**; `.env` is gitignored, update `.env.example`.
 - Be honest in docs/UI: label simulated data (crews, clearance times, placeholder snowfall, synthetic villages) as assumptions.
-- Do not write GEE scripts; `gee/` is owned by the project owner.
+- `gee/` holds the Earth Engine snowfall export (local CSV output, never Drive). The owner may revise it.
 - Tests live in `tests/`; the key optimizer test is "minor road beats highway" on a tiny hand-made graph.
 - Do NOT commit or push unless the user explicitly asks. Report what works vs stubbed after each milestone.
 

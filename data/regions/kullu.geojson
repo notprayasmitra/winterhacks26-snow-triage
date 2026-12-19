@@ -1,0 +1,57 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kullu",
+        "slug": "kullu",
+        "approximate": true,
+        "note": "Hand-drawn from lon/lat vertices; not an official boundary."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              77.0,
+              31.65
+            ],
+            [
+              77.2,
+              31.45
+            ],
+            [
+              77.45,
+              31.45
+            ],
+            [
+              77.72,
+              31.65
+            ],
+            [
+              77.68,
+              31.95
+            ],
+            [
+              77.5,
+              32.2
+            ],
+            [
+              77.25,
+              32.38
+            ],
+            [
+              77.05,
+              32.15
+            ],
+            [
+              77.0,
+              31.65
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kinnaur",
+        "slug": "kinnaur",
+        "approximate": true,
+        "note": "Hand-drawn from lon/lat vertices; not an official boundary."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              77.8,
+              31.5
+            ],
+            [
+              77.8,
+              31.85
+            ],
+            [
+              78.0,
+              31.9
+            ],
+            [
+              78.4,
+              31.85
+            ],
+            [
+              78.75,
+              31.85
+            ],
+            [
+              78.9,
+              31.6
+            ],
+            [
+              78.8,
+              31.3
+            ],
+            [
+              78.45,
+              31.2
+            ],
+            [
+              78.1,
+              31.25
+            ],
+            [
+              77.85,
+              31.3
+            ],
+            [
+              77.8,
+              31.5
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Manali",
+        "slug": "manali",
+        "approximate": true,
+        "note": "Hand-drawn from lon/lat vertices; not an official boundary."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              77.05,
+              32.1
+            ],
+            [
+              77.3,
+              32.1
+            ],
+            [
+              77.35,
+              32.3
+            ],
+            [
+              77.25,
+              32.37
+            ],
+            [
+              77.1,
+              32.3
+            ],
+            [
+              77.05,
+              32.1
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -24,14 +24,14 @@ Keep this file updated when you add or move things.
 ## Data
 | Path | Purpose |
 |---|---|
-| `data/regions/` | GeoJSON region masks named in `regions.yaml` (FAO GAUL level 2 or hand-drawn). Committed; small. Masks not yet added |
+| `data/regions/` | GeoJSON region masks named in `regions.yaml`. Currently approximate hand-drawn polygons from `network/make_masks.py`; replaceable with FAO GAUL. Committed; small |
 | `data/raw/` | Downloaded inputs: GEE snowfall exports, HPSDMA report text, OSM extracts. Gitignored |
 | `data/processed/` | Derived and cached artefacts such as built graphs and scenario files. Gitignored, regenerable |
 
 ## Code
 | Path | Purpose | Milestone |
 |---|---|---|
-| `network/` | Build and cache the road graph per region from OSM (OSMnx). Adds villages, hospitals and supply centres, with synthetic ones where OSM tags are sparse (flagged) | 2 |
+| `network/` | `make_masks.py` generates approximate region masks. Also: build and cache the road graph per region from OSM (OSMnx). Adds villages, hospitals and supply centres, with synthetic ones where OSM tags are sparse (flagged) | 2 |
 | `optimizer/` | Core algorithm: greedy marginal-gain-per-crew-hour with lookahead, plus the baseline. Pure Python + NetworkX, no AWS imports | 3 |
 | `simulation/` | Scenario generator (closures from altitude and snowfall), metrics (population reconnected over time, time-to-first-hospital, crew-hours), baseline vs optimised comparison and plot | 4 |
 | `backend/` | AWS SAM app: `template.yaml`, thin Lambdas (`POST /plan`, `GET /scenarios`, Bedrock notice extractor, scheduled ingest). Each Lambda calls `optimizer/` | 5, 7, 8 |
@@ -41,7 +41,8 @@ Keep this file updated when you add or move things.
 ## Other
 | Path | Purpose |
 |---|---|
-| `gee/` | Placeholder (README only). Google Earth Engine scripts for ERA5-Land snowfall and the MODIS cross-check are added by the project owner |
+| `gee/` | Earth Engine export (`export_snowfall.py`): ERA5-Land snowfall, region-mean, 6-hour sums, written to local CSV in `data/raw/snowfall/` |
+| `SETUP.md` | Fresh-clone setup: environment, config, masks, Earth Engine auth and export |
 | `docs/architecture.md` | System design and diagram (stub until milestone 8) |
 | `docs/data-sources.md` | Every data source, status, and whether it is real or simulated |
 | `docs/writeup.md` | Hackathon writeup: problem, method, results, limitations (placeholder) |
