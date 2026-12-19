@@ -36,7 +36,7 @@ Keep this file updated when you add or move things.
 | `network/` | `make_masks.py` generates approximate region masks. Also: build and cache the road graph per region from OSM (OSMnx). Adds villages, hospitals and supply centres, with synthetic ones where OSM tags are sparse (flagged) | 2 |
 | `optimizer/` | Core algorithm: greedy marginal-gain-per-crew-hour with lookahead, plus the baseline. Pure Python + NetworkX, no AWS imports | 3 |
 | `simulation/` | Scenario generator (closures from altitude and snowfall), metrics (population reconnected over time, time-to-first-hospital, crew-hours), baseline vs optimised comparison and plot | 4 |
-| `backend/` | AWS SAM app: `template.yaml`, thin Lambdas (`POST /plan`, `GET /scenarios`, Bedrock notice extractor, scheduled ingest). Each Lambda calls `optimizer/` | 5, 7, 8 |
+| `backend/` | AWS SAM app (`template.yaml`, `requirements.txt`, `architecture.md`) and Python 3.12 Lambdas in `backend/handlers/` (`plan.py`, `scenarios.py`, `parse_bulletin.py`, `common.py`, `default_scenario.py`) | 5, 7, 8 |
 | `web/` | React + Vite + TypeScript + MapLibre GL front end, hosted on Amplify | 6 |
 | `tests/` | pytest suite, including the "minor road beats highway" optimizer test and Bedrock text fixtures | all |
 
