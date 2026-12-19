@@ -2,6 +2,8 @@ import type { Bulletin, Scenario, Settings, Plan } from './model'
 declare const __API_URL__: string
 export const local = import.meta.env.DEV && import.meta.env.MODE !== 'test' && !__API_URL__
 export const base = local ? '/local-api' : __API_URL__.trim().replace(/\/+$/, '')
+// SAM Local exposes the same routes, but doesn't include Bedrock or S3.
+export const localStack = /^https?:\/\/(127\.0\.0\.1|localhost):3100$/i.test(base)
 async function request<T>(path: string, body?: object): Promise<T> {
   let res: Response
   try {
@@ -36,11 +38,27 @@ export async function plan(s: Scenario, c: Settings) {
     closed_road_ids: c.closed,
     crews: c.crews,
     shift_hours: c.hours,
+    clearance_hours_by_road: s.durationOverrides,
   })
+  if (result.meta?.unknown_road_ids?.length)
+    throw new Error('Scenario changed. Reload the road network before planning.')
+  if (
+    s.durationOverrides &&
+    Object.entries(s.durationOverrides).some(
+      ([id, h]) => result.meta?.clearance_hours_by_road?.[id] !== h,
+    )
+  )
+    throw new Error(
+      'The API did not apply the simulated clearance times. Update the plan handler or choose the saved scenario.',
+    )
   for (const r of [result.baseline, result.optimized]) {
     if (
       !Array.isArray(r?.steps) ||
       !Number.isFinite(r.metrics?.total_crew_hours) ||
+      !Number.isFinite(r.metrics?.time_to_full_access_hrs) ||
+      (r.timeline !== undefined &&
+        (!Array.isArray(r.timeline) ||
+          !r.timeline.every((p) => Number.isFinite(p.hour) && Number.isFinite(p.connected_pop)))) ||
       !r.steps.every(
         (t) =>
           c.closed.includes(t.road_id) &&

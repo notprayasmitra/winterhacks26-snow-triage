@@ -13,7 +13,10 @@ export type Road = {
   crews_required?: number
   last_bulletin_reason?: string
 }
+export type Storm = { end: string; mm: number; closed: string[]; hours: Record<string, number> }
 export type Scenario = {
+  storm?: Storm
+  durationOverrides?: Record<string, number>
   scenario_id: string
   name: string
   description?: string
@@ -37,11 +40,27 @@ export type Step = {
   crews_used: number
   newly_connected_pop: number
   cumulative_connected_pop: number
+  villages_reconnected?: string[]
+  reason?: string
 }
 export type Strategy = 'baseline' | 'optimized'
 export type Result = {
   steps: Step[]
-  metrics: { total_reconnected_pop: number; time_to_full_access_hrs: number; total_crew_hours: number }
+  timeline?: { hour: number; connected_pop: number }[]
+  deferred_road_ids?: string[]
+  metrics: {
+    total_reconnected_pop: number
+    time_to_full_access_hrs: number
+    total_crew_hours: number
+    newly_reconnected_pop?: number
+    initial_connected_pop?: number
+    reachable_target_pop?: number
+    full_access_achieved?: boolean
+    access_auc_pct?: number
+    mean_hours_to_hospital?: number
+    pop_hours_without_access?: number
+    pop_without_hospital_at_end?: number
+  }
 }
 export type Summary = {
   initial_connected_pop: number
@@ -50,7 +69,16 @@ export type Summary = {
   full_access_achieved: boolean
 }
 export type Plan = Record<Strategy, Result> & {
+  comparison?: {
+    crew_hours_saved: number
+    pop_hours_of_access_gained: number
+    hours_to_full_access_saved: number
+    mean_hours_to_hospital_saved: number
+  }
   meta?: {
+    assumptions?: string[]
+    unknown_road_ids?: string[]
+    clearance_hours_by_road?: Record<string, number>
     baseline_summary?: Summary
     optimized_summary?: Summary
     engine?: string
@@ -74,9 +102,11 @@ export type Bulletin = {
 export const fmt = (n: number) => n.toLocaleString('en-IN')
 export const roadName = (e: Road) => e.name || e.ref || e.id
 export const defaults = (s: Scenario): Settings => ({
-  closed: s.edges.some((e) => e.status === 'blocked')
-    ? s.edges.filter((e) => e.status === 'blocked').map((e) => e.id)
-    : (s.default_closed_road_ids ?? []),
+  closed:
+    s.storm?.closed ??
+    (s.edges.some((e) => e.status === 'blocked')
+      ? s.edges.filter((e) => e.status === 'blocked').map((e) => e.id)
+      : (s.default_closed_road_ids ?? [])),
   crews: s.default_crews ?? 3,
   hours: s.default_shift_hours ?? 24,
 })
@@ -128,14 +158,15 @@ export function access(s: Scenario, closed: Set<string>) {
 export function summarize(s: Scenario, c: Settings, p: Plan, k: Strategy): Summary {
   const supplied = p.meta?.[`${k}_summary`]
   if (supplied) return supplied
-  const initial = access(s, new Set(c.closed)).connected
-  const target = access(s, new Set()).connected
-  const gain = p[k].steps.reduce((sum, x) => sum + x.newly_connected_pop, 0)
+  const m = p[k].metrics
+  const initial = m.initial_connected_pop ?? access(s, new Set(c.closed)).connected
+  const target = m.reachable_target_pop ?? access(s, new Set()).connected
+  const gain = m.newly_reconnected_pop ?? p[k].steps.reduce((sum, x) => sum + x.newly_connected_pop, 0)
   return {
     initial_connected_pop: initial,
     newly_reconnected_pop: gain,
     target_total_pop: target,
-    full_access_achieved: initial + gain >= target,
+    full_access_achieved: m.full_access_achieved ?? initial + gain >= target,
   }
 }
 export function applyBulletin(s: Scenario, b: Bulletin): Scenario {
@@ -148,5 +179,50 @@ export function applyBulletin(s: Scenario, b: Bulletin): Scenario {
       last_bulletin_reason: u?.reason || e.last_bulletin_reason,
     }
   })
-  return { ...s, edges, default_closed_road_ids: b.closed_road_ids }
+  const edits = { ...s.durationOverrides }
+  for (const u of b.updates) if (u.status === 'blocked') edits[u.road_id] = u.clearance_hours
+  return {
+    ...s,
+    edges,
+    default_closed_road_ids: b.closed_road_ids,
+    durationOverrides: b.dynamodb_updated || !Object.keys(edits).length ? undefined : edits,
+  }
+}
+
+export function stormDate(storm: Storm) {
+  return new Date(storm.end).toLocaleDateString('en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+export function stormScenario(base: Scenario, storm: Storm): Scenario {
+  return {
+    ...base,
+    storm,
+    name: 'Storm · ' + stormDate(storm),
+    description: 'Manali and Lahaul-Spiti · ' + storm.mm + ' mm water equivalent in 72 h',
+    default_closed_road_ids: storm.closed,
+    default_shift_hours: 72,
+    durationOverrides: storm.hours,
+    edges: base.edges.map((e) => ({
+      ...e,
+      status: storm.closed.includes(e.id) ? 'blocked' : 'open',
+      clearance_hours: storm.hours[e.id],
+      last_bulletin_reason: undefined,
+    })),
+  }
+}
+
+export function timeline(r: Result) {
+  if (r.timeline?.length) {
+    const start = r.timeline[0].connected_pop
+    return r.timeline.map((p) => ({ hour: p.hour, people: p.connected_pop - start }))
+  }
+  let people = 0
+  return [...r.steps]
+    .sort((a, b) => a.end_hour - b.end_hour)
+    .map((t) => ({ hour: t.end_hour, people: (people += t.newly_connected_pop) }))
 }

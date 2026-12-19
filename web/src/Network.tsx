@@ -14,14 +14,17 @@ import {
 } from 'lucide-react'
 import type { Map as MapGL } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { fmt, roadName, type Point, type Scenario, type Road } from './model'
+import { fmt, roadName, type Point, type Scenario, type Road, type Result } from './model'
 
-const style = import.meta.env.VITE_MAP_STYLE_URL
+const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL
+const mapKey = import.meta.env.VITE_MAP_API_KEY
+
 const west = 75.9375,
   east = 78.3984375,
   north = 33.13755119234615,
   south = 31.653381399663985
-const corners: [number, number][] = [
+type Coordinate = [number, number]
+const corners: [Coordinate, Coordinate, Coordinate, Coordinate] = [
   [west, north],
   [east, north],
   [east, south],
@@ -119,6 +122,7 @@ type Props = {
   onToggle: (id: string) => void
   selected: string
   select: (id: string) => void
+  schedule?: Result
   preview: boolean
 }
 export function Network({
@@ -131,9 +135,12 @@ export function Network({
   selected,
   select,
   preview,
+  schedule,
 }: Props) {
+  const job = schedule?.steps.find((t) => t.road_id === selected)
   const element = useRef<HTMLDivElement>(null)
   const gl = useRef<MapGL | null>(null)
+  const [style, setStyle] = useState<string | undefined>(configuredStyle)
   const [expanded, expand] = useState(false)
   const [layers, setLayers] = useState({
     Terrain: true,
@@ -180,6 +187,20 @@ export function Network({
       if (!live) return
       const m = new Map({
         container: element.current!,
+        transformRequest: (url) => {
+          // Never forward the public Location key to unrelated style resources.
+          if (
+            style &&
+            mapKey &&
+            /^https:\/\/maps\.geo\.[\w-]+\.amazonaws\.com\//.test(url) &&
+            new URL(url).origin === new URL(style, location.href).origin
+          ) {
+            const target = new URL(url)
+            target.searchParams.set('key', mapKey)
+            return { url: target.href }
+          }
+          return { url }
+        },
         style: style || {
           version: 8,
           sources: { relief: { type: 'image', url: '/relief.webp', coordinates: corners } },
@@ -196,6 +217,9 @@ export function Network({
         renderWorldCopies: false,
       })
       gl.current = m
+      m.on('error', () => {
+        if (live && style) setStyle(undefined)
+      })
       m.touchZoomRotate.disableRotation()
       m.keyboard.disableRotation()
       m.on('move', () => draw((n) => n + 1))
@@ -204,14 +228,17 @@ export function Network({
       draw((n) => n + 1)
     }
     init().catch(() => {
-      if (live) setFallback(true)
+      if (live) {
+        setStyle(undefined)
+        setFallback(true)
+      }
     })
     return () => {
       live = false
       gl.current?.remove()
       gl.current = null
     }
-  }, [s.scenario_id])
+  }, [s.scenario_id, style])
   useLayoutEffect(() => {
     if (width && height) {
       gl.current?.resize()
@@ -517,7 +544,7 @@ export function Network({
             <path d="M11 1v15l9 6Z" />
           </svg>
         </div>
-        {!style && (
+        {(!style || fallback) && (
           <a
             className="attribution"
             href="https://registry.opendata.aws/terrain-tiles/"
@@ -596,9 +623,22 @@ export function Network({
                 </small>
                 <h3>{roadName(road)}</h3>
                 <p>
-                  {fmt(+(road.length_m / 1000).toFixed(1))} km · {road.clearance_hours ?? 2} h ·{' '}
-                  {road.crews_required ?? 1} crew{(road.crews_required ?? 1) > 1 ? 's' : ''}
+                  {fmt(+(road.length_m / 1000).toFixed(1))} km ·{' '}
+                  {job ? job.start_hour + '–' + job.end_hour : (road.clearance_hours ?? 2)} h ·{' '}
+                  {job?.crews_used ?? road.crews_required ?? 1} crew
+                  {(job?.crews_used ?? road.crews_required ?? 1) > 1 ? 's' : ''}
                 </p>
+                {job?.reason && (
+                  <p>
+                    <b>Priority</b> · {job.reason}
+                  </p>
+                )}
+                {!!job?.villages_reconnected?.length && (
+                  <p>
+                    <b>Reconnected</b> · {job.villages_reconnected.join(', ')}
+                  </p>
+                )}
+                {schedule?.deferred_road_ids?.includes(road.id) && <p>Deferred for this shift.</p>}
                 {road.last_bulletin_reason && <p>{road.last_bulletin_reason}</p>}
                 {!preview && (
                   <button

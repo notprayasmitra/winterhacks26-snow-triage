@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from contextlib import nullcontext
 from unittest.mock import patch
 
 from backend.handlers import parse_bulletin, plan, scenarios
@@ -22,7 +23,7 @@ def extraction(text, scenario):
 
 with (
     patch.object(parse_bulletin, "invoke_bedrock_extractor", extraction),
-    patch.object(plan, "_try_import_optimizer", return_value=None),
+    (patch.object(plan, "_try_import_optimizer", return_value=None) if "--fallback" in sys.argv else nullcontext()),
 ):
     response = handler.lambda_handler(event, None)
     print(json.dumps(response))

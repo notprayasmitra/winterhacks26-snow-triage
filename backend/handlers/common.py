@@ -92,10 +92,14 @@ def get_scenarios_table() -> Any | None:
     except ImportError:
         return None
     region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
-    dynamodb = (
-        boto3.resource("dynamodb", region_name=region) if region else boto3.resource("dynamodb")
-    )
-    return dynamodb.Table(table_name)
+    kwargs: dict[str, Any] = {}
+    if region:
+        kwargs["region_name"] = region
+    # Empty in AWS. Set only for local testing against DynamoDB Local (scripts/local_stack.sh).
+    endpoint = os.environ.get("DYNAMODB_ENDPOINT_URL", "").strip()
+    if endpoint:
+        kwargs["endpoint_url"] = endpoint
+    return boto3.resource("dynamodb", **kwargs).Table(table_name)
 
 
 def get_s3_client() -> Any:

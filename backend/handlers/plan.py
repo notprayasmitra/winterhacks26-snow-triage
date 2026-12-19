@@ -529,7 +529,29 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if shift_hours <= 0 or shift_hours > 168:
         return json_response(400, {"error": "'shift_hours' must be between 0 and 168."})
 
-    # Prefer Krrish's pure-Python optimizer/ module when merged and implemented.
+    # Storm simulations and local what-if edits have their own road durations.
+    # Apply them only to this request, never to the stored bulletin or the base graph.
+    overrides = body.get("clearance_hours_by_road", {})
+    known_ids = {edge["id"] for edge in scenario["edges"]}
+    if not isinstance(overrides, dict) or any(
+        road_id not in known_ids or type(hours) not in (int, float) or not 0 < hours <= 168
+        for road_id, hours in overrides.items()
+    ):
+        return json_response(
+            400,
+            {"error": "clearance_hours_by_road must map known road IDs to hours in (0, 168]."},
+        )
+    if overrides:
+        scenario = {
+            **scenario,
+            "edges": [
+                {**edge, "clearance_hours": overrides[edge["id"]]}
+                if edge["id"] in overrides
+                else edge
+                for edge in scenario["edges"]
+            ],
+        }
+
     external_run_plan = _try_import_optimizer()
     if external_run_plan is not None:
         external_result = _call_external_optimizer(
@@ -541,8 +563,12 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 meta.setdefault("scenario_id", scenario_id)
                 meta.setdefault("scenario_source", scenario_source)
                 meta.setdefault("engine", "optimizer")
+                if overrides:
+                    meta["clearance_hours_by_road"] = overrides
             return json_response(200, external_result)
 
     result = run_fallback_plan(scenario, closed_road_ids, crews, shift_hours)
     result["meta"]["scenario_source"] = scenario_source
+    if overrides:
+        result["meta"]["clearance_hours_by_road"] = overrides
     return json_response(200, result)

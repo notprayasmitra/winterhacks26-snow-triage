@@ -1,0 +1,1 @@
+{"httpMethod": "POST", "path": "/plan", "body": "{\"scenario_id\": \"himachal_dec18\", \"crews\": 3, \"shift_hours\": 24}"}

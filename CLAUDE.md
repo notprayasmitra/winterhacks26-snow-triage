@@ -9,7 +9,8 @@ midnight IST 20 Dec 2026 — **one working end-to-end demo beats breadth**.
 - Lint/format: `uv run ruff check . && uv run ruff format .`
 - Pre-commit: `uv run pre-commit install`
 - Web (once it exists): `cd web && npm install && npm run dev`
-- Backend (once it exists): `cd backend && sam build && sam local start-api`
+- Simulation: `uv run python -m simulation.compare --plot`
+- Backend: `cd backend && sam build && sam local start-api` (needs Python 3.12 on PATH and Docker; see `SETUP.md`)
 
 ## Conventions
 - Python 3.12, type hints everywhere, ruff-clean, small pure functions. Minimal dependencies; no heavy solvers.

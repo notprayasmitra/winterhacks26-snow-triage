@@ -14,6 +14,8 @@ import {
 import {
   fmt,
   summarize,
+  timeline,
+  roadName,
   type Plan,
   type Scenario,
   type Settings,
@@ -32,12 +34,25 @@ function rows({ s, c, plan }: Report) {
       fmt(summary.newly_reconnected_pop),
       summary.full_access_achieved ? m.time_to_full_access_hrs + ' h' : 'Not reached',
       fmt(m.total_crew_hours),
-      String(c.closed.length - steps.length),
+      String(plan[k].deferred_road_ids?.length ?? c.closed.length - steps.length),
+      m.access_auc_pct === undefined ? '' : m.access_auc_pct + '%',
+      m.mean_hours_to_hospital === undefined ? '' : m.mean_hours_to_hospital + ' h',
+      m.pop_hours_without_access === undefined ? '' : fmt(m.pop_hours_without_access),
+      m.pop_without_hospital_at_end === undefined ? '' : fmt(m.pop_without_hospital_at_end),
     ]
   })
-  return ['People reconnected', 'Time to full access', 'Total crew-hours', 'Roads still blocked'].map(
-    (label, i) => [label, values[0][i], values[1][i]],
-  )
+  return [
+    'People reconnected',
+    'Time to full access',
+    'Total crew-hours',
+    'Roads still blocked',
+    'Access over time',
+    'Mean wait for hospital access',
+    'Person-hours without access',
+    'No hospital access at shift end',
+  ]
+    .map((label, i) => [label, values[0][i], values[1][i]])
+    .filter(([, a, b]) => a !== '' || b !== '')
 }
 export function download(report: Report) {
   const { plan, s, c } = report
@@ -45,6 +60,17 @@ export function download(report: Report) {
     ['Snow Triage', s.name, 'Simulated recovery for review', plan.meta?.engine ?? 'API'],
     ['Crews', c.crews, 'Shift hours', c.hours],
     ['Blocked road IDs', ...c.closed],
+    ...(s.storm
+      ? [['ERA5-Land storm end (UTC)', s.storm.end, 'Water equivalent (mm)', s.storm.mm]]
+      : []),
+    ...strategies
+      .filter((k) => plan[k].deferred_road_ids)
+      .map((k) => [k + ' deferred', ...plan[k].deferred_road_ids!]),
+    ...Object.entries(plan.comparison ?? {}).filter(
+      ([key]) =>
+        key !== 'hours_to_full_access_saved' ||
+        strategies.every((k) => plan[k].metrics.full_access_achieved),
+    ),
     [],
     ['Metric', 'Highway first', 'Optimized'],
     ...rows(report),
@@ -58,6 +84,8 @@ export function download(report: Report) {
       'Crews',
       'Newly reconnected',
       'Total connected',
+      'Settlements reconnected',
+      'Reason',
     ],
     ...strategies.flatMap((k) =>
       plan[k].steps.map((t) => [
@@ -69,6 +97,8 @@ export function download(report: Report) {
         t.crews_used,
         t.newly_connected_pop,
         t.cumulative_connected_pop,
+        t.villages_reconnected?.join(', ') ?? '',
+        t.reason ?? '',
       ]),
     ),
   ]
@@ -89,7 +119,7 @@ export function download(report: Report) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 function gained(r: Result, h: number) {
-  return r.steps.reduce((sum, t) => sum + (t.end_hour <= h ? t.newly_connected_pop : 0), 0)
+  return timeline(r).reduce((total, p) => (p.hour <= h ? p.people : total), 0)
 }
 export function Comparison({
   report,
@@ -110,17 +140,15 @@ export function Comparison({
   const x = (h: number) => (h / end) * 500
   const y = (n: number) => 148 - (140 * n) / top
   function path(r: Result) {
-    let d = 'M0 148',
-      pop = 0
-    for (const t of [...r.steps].sort((a, b) => a.end_hour - b.end_hour)) {
-      pop += t.newly_connected_pop
-      d += ' H' + x(t.end_hour) + ' V' + y(pop)
-    }
+    let d = 'M0 148'
+    for (const point of timeline(r)) d += ' H' + x(point.hour) + ' V' + y(point.people)
     return d + ' H500'
   }
   const diff = gained(plan.optimized, end) - gained(plan.baseline, end)
   const baselineHours = plan.baseline.metrics.total_crew_hours
-  const saved = baselineHours - plan.optimized.metrics.total_crew_hours
+  const saved =
+    plan.comparison?.crew_hours_saved ?? baselineHours - plan.optimized.metrics.total_crew_hours
+  const gain = plan.comparison?.pop_hours_of_access_gained
   return (
     <section className="panel comparison">
       <div className="panel-head">
@@ -205,6 +233,17 @@ export function Comparison({
               </div>
             )}
           </div>
+          {gain !== undefined && (
+            <div className="access-note">
+              <strong>
+                {fmt(Math.abs(gain))} person-hours {gain < 0 ? 'lost' : 'gained'}
+              </strong>
+              <p>
+                Access over time measures how much of the shift people could reach both services.
+                Hospital waits are capped at the shift length.
+              </p>
+            </div>
+          )}
         </div>
         <div className="metrics">
           <table>
@@ -260,6 +299,7 @@ export function Sequence({
   selected: string
 }) {
   const { plan, c } = report
+  const deferred = plan[strategy].deferred_road_ids ?? []
   const steps = [...plan[strategy].steps].sort(
     (a, b) => a.start_hour - b.start_hour || a.end_hour - b.end_hour,
   )
@@ -335,6 +375,27 @@ export function Sequence({
               ? 'No roads scheduled. Check service access and shift length.'
               : 'All roads are open.'}
           </p>
+        )}
+        {deferred.length > 0 && (
+          <details className="deferred">
+            <summary>Deferred roads ({deferred.length})</summary>
+            {deferred.map((id) => {
+              const road = report.s.edges.find((e) => e.id === id)
+              return (
+                <button
+                  key={id}
+                  className={selected === id ? 'chosen' : ''}
+                  onClick={() => {
+                    seek(c.hours)
+                    select(id)
+                  }}
+                >
+                  {id} · {road ? roadName(road) : id}
+                  <ChevronRight />
+                </button>
+              )
+            })}
+          </details>
         )}
       </div>
     </section>

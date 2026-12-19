@@ -37,6 +37,8 @@ import {
   fmt,
   randomRoads,
   applyBulletin,
+  stormDate,
+  stormScenario,
   type Settings,
   type Scenario,
   type Plan,
@@ -46,6 +48,7 @@ import {
 import { demo, simulateDemo, parseDemo, sample } from './demo'
 import * as api from './api'
 import Snowfall from './Snowfall'
+import storms from './storms.json'
 import { Network } from './Network'
 import { Comparison, download, Sequence } from './Results'
 
@@ -176,6 +179,15 @@ function App() {
   const [loading, load] = useState(!!api.base)
   const preview = view === 'plan' && !!plan
   const report = plan && { s, c, plan }
+  const stormBase = list.find(
+    (item) =>
+      item.scenario_id === 'himachal_dec18' &&
+      item.edges.length === Object.keys(storms[0].hours).length &&
+      item.edges.every((e) => e.id in storms[0].hours),
+  )
+  const useBedrock = online && !api.local && !api.localStack
+  const selectedResult = preview ? plan[strategy] : undefined
+  const engine = plan?.meta?.engine
   function seek(h: number) {
     setPlaying(false)
     setTime(h)
@@ -203,7 +215,11 @@ function App() {
         show('plan')
         window.scrollTo({ top: 0, behavior: 'instant' })
       }
-      if (p.meta?.scenario_source === 'builtin_default' && remote && !api.local)
+      if (p.meta?.engine === 'builtin_fallback_simulator')
+        warn(
+          'The backend is using its fallback simulator. Check the optimizer layer before presenting results.',
+        )
+      else if (p.meta?.scenario_source === 'builtin_default' && remote && !api.local)
         warn(
           'The API used its built-in scenario. Verify the saved scenario before relying on clearance times.',
         )
@@ -281,8 +297,7 @@ function App() {
     problem('')
     parsed(undefined)
     try {
-      const b = online && !api.local ? await api.bulletin(s, text) : parseDemo(s, text)
-      if (api.local) connect(false)
+      const b = useBedrock ? await api.bulletin(s, text) : parseDemo(s, text)
       const next = applyBulletin(s, b)
       parsed(b)
       scenario(next)
@@ -343,7 +358,13 @@ function App() {
           <div className="row utilities">
             <button className="mode plain" onClick={() => modal('about')}>
               <i />
-              {online ? (api.local ? 'Local backend' : 'API mode') : 'Demo mode'}
+              {online
+                ? api.local
+                  ? 'Local backend'
+                  : api.localStack
+                    ? 'SAM Local'
+                    : 'API mode'
+                : 'Demo mode'}
             </button>
             <button className="square" title="Help and data sources" onClick={() => modal('about')}>
               <CircleHelp />
@@ -393,11 +414,21 @@ function App() {
                 <small>Scenario</small>
                 <button onClick={() => modal('scenario')} disabled={busy}>
                   <MapPin />
-                  {s.scenario_id === 'himachal_dec18' ? 'Himachal Pradesh · Dec 18' : s.name}
+                  {s.storm
+                    ? s.name
+                    : s.scenario_id === 'himachal_dec18'
+                      ? 'Himachal Pradesh · Dec 18'
+                      : s.name}
                   <ChevronDown />
                 </button>
               </div>
             </div>
+            {s.storm && (
+              <div className="storm-caption">
+                <b>ERA5-Land · {s.storm.mm} mm water equivalent over 72 h</b> Manali and Lahaul-Spiti ·
+                Simulated closures and clearance times
+              </div>
+            )}
             <div className="cards">
               {cards.map(([label, n], i) => {
                 const Icon = statIcons[i]
@@ -428,7 +459,8 @@ function App() {
             </div>
             <div className="workspace" inert={busy}>
               <Network
-                key={s.scenario_id + view}
+                key={s.scenario_id + (s.storm?.end ?? '') + view}
+                schedule={selectedResult}
                 {...{ s, closed, reopened, working, served: impact.served, selected, select, preview }}
                 onToggle={(id) =>
                   change({
@@ -554,6 +586,31 @@ function App() {
               {item === s && <Check />}
             </button>
           ))}
+          {stormBase && (
+            <>
+              <h3>Historical storms</h3>
+              <p>
+                72-hour ERA5-Land snowfall totals for Manali and Lahaul-Spiti, in mm of water equivalent.
+                Road closures and durations are simulated.
+              </p>
+              <div className="storm-list">
+                {storms.map((storm) => (
+                  <button
+                    key={storm.end}
+                    aria-pressed={s.storm?.end === storm.end}
+                    onClick={() => {
+                      open('')
+                      choose(stormScenario(stormBase, storm))
+                    }}
+                  >
+                    <span>{stormDate(storm)}</span>
+                    <b>{storm.mm} mm</b>
+                    <span>{storm.closed.length} roads</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <p>Selecting a scenario reloads its default settings and road closures.</p>
           {api.base && (
             <button
@@ -580,10 +637,32 @@ function App() {
           <p>
             {online
               ? api.local
-                ? 'Scenarios and recovery plans come from the Python handlers in this repository. Bulletin matching runs locally and switches the planner to the browser for edited clearance times.'
-                : 'The planner uses your configured API. Bulletin submissions may update the shared scenario.'
+                ? 'The Python handlers in this repository load scenarios and run plans. Local bulletin edits apply only to this session.'
+                : api.localStack
+                  ? 'SAM Local handles scenarios and plans. Local bulletin matching uses road IDs.'
+                  : 'The planner uses your configured API. Bulletin submissions may update the shared scenario.'
               : 'The browser runs a local simulation. Reloading resets the demo. Bulletin matching uses explicit road IDs.'}
           </p>
+          {engine && (
+            <p>
+              <b>Planning engine</b> ·{' '}
+              {engine === 'optimizer'
+                ? 'Python optimizer'
+                : engine === 'browser_demo'
+                  ? 'Browser simulation'
+                  : 'Backend fallback'}
+            </p>
+          )}
+          {plan?.meta?.assumptions?.length ? (
+            <details>
+              <summary>Planning assumptions</summary>
+              <ul>
+                {plan.meta.assumptions.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           <p>
             Select a road on the map or in Roads to change its status. Set crews and shift length, then
             run optimization. Select a step to see its impact, or play both strategies in turn.
@@ -622,78 +701,97 @@ function App() {
       )}
       {dialog === 'bulletin' && (
         <Dialog title="Closure bulletin" busy={busy} close={() => open('')}>
-          <div className="row between">
-            <small>{online && !api.local ? 'Amazon Bedrock' : 'Demo · Road ID matching'}</small>
-            <button
-              className="plain"
-              disabled={busy}
-              onClick={() => {
-                write(sample)
-                parsed(undefined)
-                problem('')
-              }}
-            >
-              Load example
-            </button>
-          </div>
-          <p>
-            {online && !api.local
-              ? 'Paste the SEOC bulletin below. Submission archives the text and applies extracted changes to the shared scenario.'
-              : 'Use one update per line, e.g. “R8 blocked for 4 hours”. Applying switches to the browser demo. Free-form extraction requires the AWS API.'}{' '}
-            This replaces manual road selections with the updated scenario.
-          </p>
-          <textarea
-            aria-label="Bulletin text"
-            disabled={busy}
-            placeholder="Paste closure bulletin…"
-            value={text}
-            onChange={(e) => {
-              write(e.target.value)
-              parsed(undefined)
-              problem('')
-            }}
-          />
-          {parseError && <p role="alert">{parseError}</p>}
-          {bulletin ? (
+          {s.storm ? (
             <>
-              <h3>{bulletin.dynamodb_updated ? 'Shared scenario updated' : 'Local updates'}</h3>
-              <p>{bulletin.summary}</p>
-              {online && !api.local && !bulletin.dynamodb_updated && (
-                <p role="alert">
-                  The API did not save this bulletin. Planning will use the new closure IDs with the
-                  server’s original clearance times.
-                </p>
-              )}
-              {bulletin.updates.map((u) => (
-                <p key={u.road_id}>
-                  <b>
-                    {u.road_id} · {u.road_name}
-                  </b>
-                  <br />
-                  {u.status === 'blocked' ? 'Blocked · ' + u.clearance_hours + ' h' : 'Open'} —{' '}
-                  {u.reason}
-                </p>
-              ))}
+              <p>
+                Historical storms are temporary simulations. Switch to the current road network to apply
+                a bulletin.
+              </p>
               <button
-                className="primary yellow"
+                className="yellow"
                 onClick={() => {
-                  open('')
-                  run()
+                  open('scenario')
                 }}
               >
-                Run optimization
-                <ArrowRight />
+                Choose scenario
               </button>
             </>
           ) : (
-            <button className="primary yellow" disabled={busy || !text.trim()} onClick={submit}>
-              {busy
-                ? 'Processing…'
-                : online && !api.local
-                  ? 'Submit & update scenario'
-                  : 'Apply local updates'}
-              <ArrowRight />
-            </button>
+            <>
+              <div className="row between">
+                <small>{useBedrock ? 'Amazon Bedrock' : 'Demo · Road ID matching'}</small>
+                <button
+                  className="plain"
+                  disabled={busy}
+                  onClick={() => {
+                    write(sample)
+                    parsed(undefined)
+                    problem('')
+                  }}
+                >
+                  Load example
+                </button>
+              </div>
+              <p>
+                {useBedrock
+                  ? 'Paste the SEOC bulletin below. Submission archives the text and applies extracted changes to the shared scenario.'
+                  : 'Use one update per line, e.g. “R8 blocked for 4 hours”. Edits stay in this session. Free-form extraction requires the AWS API.'}{' '}
+                This replaces manual road selections with the updated scenario.
+              </p>
+              <textarea
+                aria-label="Bulletin text"
+                disabled={busy}
+                placeholder="Paste closure bulletin…"
+                value={text}
+                onChange={(e) => {
+                  write(e.target.value)
+                  parsed(undefined)
+                  problem('')
+                }}
+              />
+              {parseError && <p role="alert">{parseError}</p>}
+              {bulletin ? (
+                <>
+                  <h3>{bulletin.dynamodb_updated ? 'Shared scenario updated' : 'Local updates'}</h3>
+                  <p>{bulletin.summary}</p>
+                  {useBedrock && !bulletin.dynamodb_updated && (
+                    <p role="alert">
+                      The API did not save this bulletin. Its road and time changes apply to this session
+                      only.
+                    </p>
+                  )}
+                  {bulletin.updates.map((u) => (
+                    <p key={u.road_id}>
+                      <b>
+                        {u.road_id} · {u.road_name}
+                      </b>
+                      <br />
+                      {u.status === 'blocked' ? 'Blocked · ' + u.clearance_hours + ' h' : 'Open'} —{' '}
+                      {u.reason}
+                    </p>
+                  ))}
+                  <button
+                    className="primary yellow"
+                    onClick={() => {
+                      open('')
+                      run()
+                    }}
+                  >
+                    Run optimization
+                    <ArrowRight />
+                  </button>
+                </>
+              ) : (
+                <button className="primary yellow" disabled={busy || !text.trim()} onClick={submit}>
+                  {busy
+                    ? 'Processing…'
+                    : useBedrock
+                      ? 'Submit & update scenario'
+                      : 'Apply local updates'}
+                  <ArrowRight />
+                </button>
+              )}
+            </>
           )}
         </Dialog>
       )}

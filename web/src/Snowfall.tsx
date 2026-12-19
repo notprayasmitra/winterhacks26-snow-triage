@@ -100,8 +100,8 @@ export default function Snowfall() {
           <p>{error ? 'Could not load snowfall records.' : 'Loading snowfall records…'}</p>
         )}
         <p>
-          Monthly totals from six-hour UTC intervals. These historical records provide context only. The
-          planner uses the selected road closures.
+          Monthly totals from six-hour UTC intervals. Use the scenario picker to model closures from
+          72-hour storms across Manali and Lahaul-Spiti.
         </p>
       </div>
     </section>
