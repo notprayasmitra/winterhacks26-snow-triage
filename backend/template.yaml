@@ -1,0 +1,183 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Snow Triage — Road Network Recovery for Snowbound Regions (Team Black Pearl).
+  Serverless backend with API Gateway, Python 3.12 Lambdas, DynamoDB, S3,
+  EventBridge hourly schedule, and Amazon Bedrock (amazon.nova-lite-v1:0).
+
+Parameters:
+  StageName:
+    Type: String
+    Default: prod
+    Description: API Gateway deployment stage name.
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Amazon Bedrock foundation model or inference profile ID for bulletin parsing.
+  BedrockRegion:
+    Type: String
+    Default: us-east-1
+    Description: AWS Region for Bedrock Runtime API calls (Nova Lite is available in us-east-1).
+  ScenariosTableName:
+    Type: String
+    Default: SnowRecoveryScenarios
+    Description: DynamoDB table storing Himachal road network scenarios and closure states.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 256
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        SCENARIOS_TABLE: !Ref SnowRecoveryScenariosTable
+        BULLETINS_BUCKET: !Ref SnowClosureBulletinsBucket
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        BEDROCK_REGION: !Ref BedrockRegion
+
+Resources:
+  SnowTriageApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "${AWS::StackName}-api"
+      StageName: !Ref StageName
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+        AllowOrigin: "'*'"
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: "'*'"
+              Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: "'*'"
+              Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+
+  SnowRecoveryScenariosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Ref ScenariosTableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: scenario_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: scenario_id
+          KeyType: HASH
+
+  SnowClosureBulletinsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      # Account + Region suffix avoids global S3 BucketAlreadyExists collisions.
+      BucketName: !Sub "snow-closure-bulletins-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  PlanFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-plan"
+      Description: Computes baseline (highway-first) vs optimized snow road recovery plans.
+      CodeUri: .
+      Handler: handlers.plan.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref SnowRecoveryScenariosTable
+      Events:
+        PlanApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SnowTriageApi
+            Path: /plan
+            Method: POST
+
+  ScenariosFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-scenarios"
+      Description: Fetches saved Himachal Pradesh road network scenarios from DynamoDB (auto-seeds default).
+      CodeUri: .
+      Handler: handlers.scenarios.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SnowRecoveryScenariosTable
+      Events:
+        ScenariosApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SnowTriageApi
+            Path: /scenarios
+            Method: GET
+
+  ParseBulletinFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-parse-bulletin"
+      Description: Archives snow bulletins to S3, parses closures via Bedrock Nova Lite, and updates DynamoDB.
+      CodeUri: .
+      Handler: handlers.parse_bulletin.lambda_handler
+      Timeout: 60
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SnowRecoveryScenariosTable
+        - S3CrudPolicy:
+            BucketName: !Ref SnowClosureBulletinsBucket
+        - Statement:
+            - Sid: AllowBedrockInvokeNova
+              Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - "arn:aws:bedrock:*::foundation-model/*"
+                - !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"
+      Events:
+        ParseBulletinApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SnowTriageApi
+            Path: /parse-bulletin
+            Method: POST
+        HourlyBulletinCheck:
+          Type: Schedule
+          Properties:
+            Name: !Sub "${AWS::StackName}-hourly-bulletin-check"
+            Description: Automated hourly check for new snow closure bulletins in S3 inbox/.
+            Schedule: rate(1 hour)
+            Enabled: true
+            Input: '{"source": "aws.events", "detail-type": "Scheduled Event", "detail": {"scenario_id": "himachal_dec18"}}'
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for API Gateway endpoints (set this as VITE_API_URL in web/).
+    Value: !Sub "https://${SnowTriageApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}"
+  PlanEndpoint:
+    Description: POST /plan endpoint URL.
+    Value: !Sub "https://${SnowTriageApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/plan"
+  ScenariosEndpoint:
+    Description: GET /scenarios endpoint URL.
+    Value: !Sub "https://${SnowTriageApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/scenarios"
+  ParseBulletinEndpoint:
+    Description: POST /parse-bulletin endpoint URL.
+    Value: !Sub "https://${SnowTriageApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/parse-bulletin"
+  ScenariosTableName:
+    Description: DynamoDB table name storing road scenarios.
+    Value: !Ref SnowRecoveryScenariosTable
+  BulletinsBucketName:
+    Description: S3 bucket archiving raw snow closure bulletins.
+    Value: !Ref SnowClosureBulletinsBucket
