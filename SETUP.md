@@ -4,8 +4,8 @@ Everything needed to run this repo from a fresh clone.
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you)
-- Node 20+ and npm (for `web/`, from milestone 6)
-- AWS SAM CLI (for `backend/`, from milestone 5) and an AWS account with Bedrock access (milestones 7-8)
+- Node 20+ and npm (for `web/`)
+- AWS SAM CLI and Docker (for `backend/`), and an AWS account with Bedrock access (to deploy)
 - An Earth Engine-enabled Google account and a Cloud project (only to re-run the snowfall export)
 
 ## Python environment
@@ -40,5 +40,43 @@ uv run python -m gee.export_snowfall                                            
 Output goes to `data/raw/snowfall/`. These CSVs are committed, so you only need to re-run the export if you want different dates or regions. The export is resumable: re-running skips blocks already written.
 Data is ERA5-Land reanalysis summed to 6-hour blocks, aligned to UTC.
 
-## Web and backend
-Not built yet. See `README.md` for milestone status. Planned commands are in `CLAUDE.md`.
+## Optimiser and simulation
+```bash
+uv run python -m simulation.compare --plot     # 212 scenarios x 3 crew counts, ~5 s
+```
+Prints the baseline-vs-optimised table, writes `data/processed/comparison.csv` (gitignored) and
+`docs/img/comparison.png` (committed). Options: `--random N`, `--horizon H`, `--crews 2 3 5`.
+
+## Backend (AWS SAM)
+Install the SAM CLI once: `uv tool install aws-sam-cli` (or your OS package). Docker is needed for `sam local`.
+`sam build` needs a Python 3.12 on `PATH`; uv's copy works:
+
+```bash
+cd backend
+export PATH="$(dirname "$(uv python find 3.12)"):$PATH"
+sam validate --lint --region us-east-1
+sam build                                  # also builds the optimizer/ layer via layers/optimizer/Makefile
+sam local invoke PlanFunction -e events/plan.json   # runs /plan in the real Lambda container
+sam local start-api                        # http://127.0.0.1:3000/plan, /scenarios, /parse-bulletin
+```
+Locally there is no DynamoDB, so `/plan` and `/scenarios` fall back to the built-in `himachal_dec18` scenario and
+`/parse-bulletin` needs real AWS access.
+
+### Deploy
+Needs AWS credentials (`aws configure` or `AWS_PROFILE`) and, for `/parse-bulletin`, Bedrock model access to
+**Amazon Nova Lite** enabled in the Bedrock console (region `us-east-1` by default).
+
+```bash
+cd backend
+sam deploy --guided            # first time: stack name e.g. snow-triage, region us-east-1, accept defaults
+# later: sam deploy
+```
+Outputs include `ApiBaseUrl` (set as `VITE_API_URL` in `web/`), `MapStyleUrl` and `MapApiKeyName`.
+Get the Amazon Location key value for the map with:
+```bash
+aws location describe-key --key-name <MapApiKeyName> --query Key --output text --region us-east-1
+```
+Score the Bedrock extractor against the fixture bulletins: `uv run --extra aws python scripts/eval_bulletins.py`.
+
+## Web
+In progress (teammate). Planned commands are in `CLAUDE.md`.

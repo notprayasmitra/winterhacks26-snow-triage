@@ -88,6 +88,33 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
+  # Pure-Python optimizer/ from the repo root, shipped as a layer so /plan runs the real optimiser
+  # (handlers fall back to the built-in simulator only if the import fails).
+  OptimizerLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub "${AWS::StackName}-optimizer"
+      Description: Snow Triage road-clearance optimiser (pure Python, no dependencies).
+      ContentUri: layers/optimizer
+      CompatibleRuntimes:
+        - python3.12
+    Metadata:
+      BuildMethod: makefile
+
+  # Amazon Location Service API key for map tiles (Standard style) used by web/ via MapLibre.
+  MapApiKey:
+    Type: AWS::Location::APIKey
+    Properties:
+      KeyName: !Sub "${AWS::StackName}-maps"
+      Description: Read-only key for Amazon Location map tiles in the Snow Triage web app.
+      NoExpiry: true
+      Restrictions:
+        AllowActions:
+          - geo-maps:GetTile
+          - geo-maps:GetStaticMap
+        AllowResources:
+          - !Sub "arn:aws:geo-maps:${AWS::Region}::provider/default"
+
   PlanFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -95,6 +122,8 @@ Resources:
       Description: Computes baseline (highway-first) vs optimized snow road recovery plans.
       CodeUri: .
       Handler: handlers.plan.lambda_handler
+      Layers:
+        - !Ref OptimizerLayer
       Policies:
         - DynamoDBReadPolicy:
             TableName: !Ref SnowRecoveryScenariosTable
@@ -178,6 +207,14 @@ Outputs:
   ScenariosTableName:
     Description: DynamoDB table name storing road scenarios.
     Value: !Ref SnowRecoveryScenariosTable
+  MapApiKeyName:
+    Description: >-
+      Amazon Location API key name. Get its value with
+      `aws location describe-key --key-name <name> --query Key --output text`.
+    Value: !Sub "${AWS::StackName}-maps"
+  MapStyleUrl:
+    Description: MapLibre style URL; append ?key=<API key value>.
+    Value: !Sub "https://maps.geo.${AWS::Region}.amazonaws.com/v2/styles/Standard/descriptor"
   BulletinsBucketName:
     Description: S3 bucket archiving raw snow closure bulletins.
     Value: !Ref SnowClosureBulletinsBucket
