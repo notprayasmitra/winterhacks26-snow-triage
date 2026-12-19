@@ -66,7 +66,7 @@ Backend locally and deployment: see `SETUP.md`. Architecture: `docs/architecture
 | Simulation + comparison + figure | done |
 | Backend (SAM): `/plan`, `/scenarios`, `/parse-bulletin`, optimiser layer, Location API key | built and invoked locally in the Lambda container; **not deployed** |
 | Bedrock extractor | written with mocked tests and fixtures; **not yet run against real Bedrock** |
-| Web map UI | in progress (teammate) |
+| Web map UI | [Dashboard and setup](web/README.md) · integrated with the Python optimizer and historical storm scenarios |
 | Deploy (AWS + Amplify) | todo, needs AWS credentials |
 | OSM-based networks for all 5 regions | dropped for the demo (`network/build.py` kept) |
 

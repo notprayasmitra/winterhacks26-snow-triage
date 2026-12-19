@@ -91,6 +91,7 @@ flowchart LR
 - Supports optional `?scenario_id=himachal_dec18` query filter.
 
 ### `POST /plan`
+- Optional `clearance_hours_by_road` maps known road IDs to hours greater than zero and at most 168. Values apply only to the current simulation and are echoed in `meta.clearance_hours_by_road`. This does not change DynamoDB or the base network.
 - **Input:** `{"scenario_id": "himachal_dec18", "closed_road_ids": [...], "crews": 3, "shift_hours": 24}`
 - **Output:** Side-by-side comparison of:
   - `baseline`: Naive highway-first (`trunk` > `primary` > `secondary` > `tertiary`) clearance sequence.

@@ -137,6 +137,28 @@ class BackendHandlerTests(unittest.TestCase):
         )
         self.assertLess(opt_metrics["total_crew_hours"], base_metrics["total_crew_hours"])
 
+    def test_plan_duration_overrides_are_scoped_and_validated(self) -> None:
+        saved = build_default_scenario()
+        body = {"closed_road_ids": ["R12"], "crews": 3}
+        with patch("backend.handlers.plan.load_scenario_or_default", return_value=(saved, "test")):
+            for invalid in (
+                [],
+                {"missing": 2},
+                {"R12": 0},
+                {"R12": True},
+                {"R12": "4"},
+                {"R12": 169},
+            ):
+                resp = plan_handler({"body": {**body, "clearance_hours_by_road": invalid}}, None)
+                self.assertEqual(resp["statusCode"], 400)
+            resp = plan_handler({"body": {**body, "clearance_hours_by_road": {"R12": 7.5}}}, None)
+            edited = json.loads(resp["body"])
+            self.assertEqual(edited["optimized"]["steps"][0]["end_hour"], 7.5)
+            self.assertEqual(edited["meta"]["clearance_hours_by_road"], {"R12": 7.5})
+            original = json.loads(plan_handler({"body": body}, None)["body"])
+            self.assertEqual(original["optimized"]["steps"][0]["end_hour"], 2)
+            self.assertNotIn("clearance_hours_by_road", original["meta"])
+
     def test_plan_validation_and_empty_closures(self) -> None:
         bad_resp = plan_handler(
             {"httpMethod": "POST", "body": json.dumps({"crews": 0})},

@@ -79,4 +79,5 @@ aws location describe-key --key-name <MapApiKeyName> --query Key --output text -
 Score the Bedrock extractor against the fixture bulletins: `uv run --extra aws python scripts/eval_bulletins.py`.
 
 ## Web
-In progress (teammate). Planned commands are in `CLAUDE.md`.
+From the repository root, run `cd web`, `npm ci`, then `npm run dev`. With no API URL, Vite invokes the Python handlers directly.
+For the Docker test stack set `VITE_API_BASE_URL=http://127.0.0.1:3100` in `web/.env.local`. For AWS use the deployed `ApiBaseUrl` including its stage and rebuild. See [web/README.md](web/README.md) for the map key, historical storm presets and verification.

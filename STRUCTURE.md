@@ -37,7 +37,7 @@ Keep this file updated when you add or move things.
 | `optimizer/` | Core algorithm, pure Python, no AWS imports. `network.py` (scenario to contracted graph), `access.py` (who reaches a hospital + supply), `policies.py` (baselines; greedy gain per crew-hour with lookahead bundles), `schedule.py` (crew simulation, metrics), `planner.py` (`run_plan`, called by `/plan`) | 3 |
 | `simulation/` | `snowfall.py` (ERA5 series, storm catalogue), `scenarios.py` (closures and clearance times from storm size and altitude: assumptions), `compare.py` (baseline vs optimised table, CSV), `plot.py` (`docs/img/comparison.png`) | 4 |
 | `backend/` | AWS SAM app (`template.yaml`, `requirements.txt`, `architecture.md`) and Python 3.12 Lambdas in `backend/handlers/` (`plan.py`, `scenarios.py`, `parse_bulletin.py`, `common.py`, `default_scenario.py`). `layers/optimizer/Makefile` packages `optimizer/` as a Lambda layer; `events/` holds sample events for `sam local invoke` | 5, 7, 8 |
-| `web/` | React + Vite + TypeScript + MapLibre GL front end, hosted on Amplify | 6 |
+| `web/` | React + Vite + TypeScript dashboard. `src/` contains the map, controls, recovery comparison, snowfall history, API client and demo. `local_api.py` connects Vite to local Python handlers. `export_storms.py` generates `src/storms.json` from the simulation package. `public/` holds the logo and terrain, and `tests/` checks the frontend against the handlers. See `web/README.md` for Amplify setup. | 6 |
 | `tests/` | pytest suite: optimiser (incl. "minor road beats highway"), simulation, backend, Earth Engine helpers; `fixtures/bulletins/` holds illustrative report texts with expected extractions | all |
 
 ## Other
