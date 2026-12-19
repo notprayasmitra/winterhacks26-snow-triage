@@ -25,6 +25,7 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 - Placeholder READMEs in `web/`, `scripts/`, `backend/`.
 
 ### Changed
+- `.gitignore`: `data/raw/snowfall/*.csv` (5 files, about 540 KB) is now tracked so teammates get the Earth Engine snowfall data; the rest of `data/raw/` and `data/processed/` stay ignored.
 - `config/regions.yaml`: added Shimla and Manali (Manali is a sub-region of Kullu); winters reduced from four to three (2023-24, 2024-25, 2025-26); added `snowfall_step: 6h`.
 - Ruff: ignore `E501`; pytest `pythonpath = ["."]`.
 - `CLAUDE.md`: no commits or pushes unless the user asks; `gee/` is no longer off-limits; changelog rule.

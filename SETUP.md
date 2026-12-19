@@ -37,7 +37,7 @@ uv run earthengine authenticate          # once per machine; opens a browser
 uv run python -m gee.export_snowfall --regions kullu --start 2024-01-01 --end 2024-01-03   # smoke test
 uv run python -m gee.export_snowfall                                                       # full export
 ```
-Output goes to `data/raw/snowfall/` (gitignored). The export is resumable: re-running skips blocks already written.
+Output goes to `data/raw/snowfall/`. These CSVs are committed, so you only need to re-run the export if you want different dates or regions. The export is resumable: re-running skips blocks already written.
 Data is ERA5-Land reanalysis summed to 6-hour blocks, aligned to UTC.
 
 ## Web and backend

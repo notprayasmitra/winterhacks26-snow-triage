@@ -2,6 +2,9 @@
 data/raw/*
 data/processed/*
 !data/raw/.gitkeep
+# small, not regenerable without Earth Engine access: commit the snowfall CSVs
+!data/raw/snowfall/
+data/raw/snowfall/*.log
 !data/processed/.gitkeep
 
 # secrets / env

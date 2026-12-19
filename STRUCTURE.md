@@ -27,7 +27,7 @@ Keep this file updated when you add or move things.
 | Path | Purpose |
 |---|---|
 | `data/regions/` | GeoJSON region masks named in `regions.yaml`. Currently approximate hand-drawn polygons from `network/make_masks.py`; replaceable with FAO GAUL. Committed; small |
-| `data/raw/` | Downloaded inputs: GEE snowfall exports, HPSDMA report text, OSM extracts. Gitignored |
+| `data/raw/` | Downloaded inputs. Gitignored except `data/raw/snowfall/*.csv` (ERA5-Land 6-hourly region means, committed so teammates need no Earth Engine access) |
 | `data/processed/` | Derived and cached artefacts such as built graphs and scenario files. Gitignored, regenerable |
 
 ## Code
