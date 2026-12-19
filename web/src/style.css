@@ -473,11 +473,12 @@ label {
 .map-menu input {
   accent-color: var(--ink);
 }
-.map-menu input[type='checkbox'] {
+.map-menu input[type='checkbox'],
+.map-menu input[type='radio'] {
   width: 18px;
   height: 18px;
 }
-.map-menu input:not([type='checkbox']) {
+.map-menu input:not([type='checkbox']):not([type='radio']) {
   width: 100%;
   border: var(--line);
   border-radius: 4px;
@@ -1544,5 +1545,92 @@ summary {
   }
   .scenario-option {
     font-size: 14px;
+  }
+}
+
+/* Left sidebar (desktop). Below 961px the header stays a stacked top bar. */
+@media (min-width: 961px) {
+  .shell {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    align-items: start;
+  }
+  .shell > header {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    border-bottom: none;
+    border-right: var(--line);
+    overflow-y: auto;
+  }
+  .shell > main {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+  .shell .header-inner {
+    height: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 28px;
+    padding: 22px 18px;
+  }
+  .shell .brand {
+    font-size: 24px;
+  }
+  .shell nav {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .shell nav button {
+    justify-content: flex-start;
+    padding: 0 14px;
+  }
+  .shell .utilities {
+    margin-top: auto;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 12px;
+  }
+  .shell .mode {
+    margin: 0;
+    justify-content: flex-start;
+  }
+  .shell .utilities .square {
+    width: 30px;
+    justify-content: center;
+  }
+  .shell .utilities .export {
+    grid-column: 1 / -1;
+    width: auto;
+    justify-content: center;
+  }
+  .shell .utilities .export span {
+    display: inline;
+  }
+}
+
+/* Compact stat cards (desktop/tablet). */
+@media (min-width: 761px) {
+  .cards {
+    gap: 16px;
+  }
+  .stat {
+    min-height: 78px;
+    padding: 11px clamp(13px, 1.1vw, 18px);
+  }
+  .stat strong {
+    font-size: clamp(28px, 2.4vw, 38px);
+    margin-top: 4px;
+  }
+}
+@container (min-width: 181px) {
+  .stat-icon {
+    width: clamp(36px, 3vw, 46px);
+    box-shadow: 2px 2px var(--ink);
   }
 }

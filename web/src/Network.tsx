@@ -12,7 +12,7 @@ import {
   Check,
   List,
 } from 'lucide-react'
-import type { Map as MapGL } from 'maplibre-gl'
+import type { Map as MapGL, StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { fmt, roadName, type Point, type Scenario, type Road, type Result } from './model'
 
@@ -31,6 +31,65 @@ const corners: [Coordinate, Coordinate, Coordinate, Coordinate] = [
   [west, south],
 ]
 const xy = ({ lon, lat }: Point) => [lon, (-180 / Math.PI) * Math.asinh(Math.tan((lat * Math.PI) / 180))]
+type Base = 'osm' | 'topo' | 'satellite' | 'relief'
+const bases: [Base, string][] = [
+  ['osm', 'Standard'],
+  ['topo', 'Topographic'],
+  ['satellite', 'Satellite'],
+]
+const tileSources = {
+  osm: {
+    tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+    maxzoom: 19,
+    attribution:
+      '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+  },
+  topo: {
+    tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),
+    maxzoom: 17,
+    attribution:
+      '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors, SRTM · © <a href="https://opentopomap.org" target="_blank" rel="noreferrer">OpenTopoMap</a> (CC-BY-SA)',
+  },
+  satellite: {
+    tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+    maxzoom: 17,
+    attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  },
+} as const
+// Basemap for the default (no custom style) case: raster tiles over the whole globe, or the
+// bundled relief image (offline fallback). All get the Himachal Pradesh outline
+// (geoBoundaries ADM1, simplified).
+function basemap(base: Base): StyleSpecification {
+  return {
+    version: 8,
+    sources: {
+      base:
+        base === 'relief'
+          ? { type: 'image', url: '/relief.webp', coordinates: corners }
+          : { type: 'raster', tileSize: 256, ...tileSources[base], tiles: [...tileSources[base].tiles] },
+      himachal: { type: 'geojson', data: new URL('/himachal.geojson', location.href).href },
+    },
+    layers: [
+      { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } },
+      {
+        id: 'himachal-fill',
+        type: 'fill',
+        source: 'himachal',
+        paint: { 'fill-color': '#2f6f62', 'fill-opacity': base === 'satellite' ? 0 : 0.07 },
+      },
+      {
+        id: 'himachal-line',
+        type: 'line',
+        source: 'himachal',
+        paint: {
+          'line-color': base === 'satellite' ? '#ffffff' : '#1b1a14',
+          'line-width': 2,
+          'line-dasharray': [4, 2],
+        },
+      },
+    ],
+  }
+}
 function extent(s: Scenario) {
   const nodes = Object.values(s.nodes)
   const x = nodes.map((n) => n.lon),
@@ -141,6 +200,8 @@ export function Network({
   const element = useRef<HTMLDivElement>(null)
   const gl = useRef<MapGL | null>(null)
   const [style, setStyle] = useState<string | undefined>(configuredStyle)
+  const [base, setBase] = useState<Base>('osm')
+  const tiles = base !== 'relief'
   const [expanded, expand] = useState(false)
   const [layers, setLayers] = useState({
     Terrain: true,
@@ -201,24 +262,24 @@ export function Network({
           }
           return { url }
         },
-        style: style || {
-          version: 8,
-          sources: { relief: { type: 'image', url: '/relief.webp', coordinates: corners } },
-          layers: [
-            { id: 'terrain', type: 'raster', source: 'relief', paint: { 'raster-fade-duration': 0 } },
-          ],
-        },
+        style: style || basemap(base),
+        minZoom: style || !tiles ? undefined : 3,
         bounds,
         fitBoundsOptions: { padding: element.current!.clientWidth < 560 ? 29 : 42, maxZoom: 14 },
         dragRotate: false,
         touchPitch: false,
         pitchWithRotate: false,
-        attributionControl: style ? { compact: true } : false,
+        attributionControl: style || tiles ? { compact: true } : false,
         renderWorldCopies: false,
       })
       gl.current = m
+      let loaded = false
+      m.on('load', () => (loaded = true))
       m.on('error', () => {
-        if (live && style) setStyle(undefined)
+        if (!live || loaded) return
+        // Basemap failed to load (offline?): fall back to the bundled relief image.
+        if (style) setStyle(undefined)
+        else if (tiles) setBase('relief')
       })
       m.touchZoomRotate.disableRotation()
       m.keyboard.disableRotation()
@@ -230,6 +291,7 @@ export function Network({
     init().catch(() => {
       if (live) {
         setStyle(undefined)
+        setBase('relief')
         setFallback(true)
       }
     })
@@ -238,7 +300,7 @@ export function Network({
       gl.current?.remove()
       gl.current = null
     }
-  }, [s.scenario_id, style])
+  }, [s.scenario_id, style, base])
   useLayoutEffect(() => {
     if (width && height) {
       gl.current?.resize()
@@ -415,6 +477,7 @@ export function Network({
             )}
             {demo &&
               !style &&
+              !tiles &&
               !small &&
               layers.Labels &&
               [
@@ -544,7 +607,7 @@ export function Network({
             <path d="M11 1v15l9 6Z" />
           </svg>
         </div>
-        {(!style || fallback) && (
+        {((!style && !tiles) || fallback) && (
           <a
             className="attribution"
             href="https://registry.opendata.aws/terrain-tiles/"
@@ -563,16 +626,30 @@ export function Network({
               </button>
             </div>
             {menu === 'layers' ? (
-              Object.entries(layers).map(([k, v]) => (
-                <label key={k}>
-                  <input
-                    type="checkbox"
-                    checked={v}
-                    onChange={() => setLayers({ ...layers, [k]: !v })}
-                  />
-                  {k}
-                </label>
-              ))
+              <>
+                {!style && tiles && (
+                  <>
+                    <small>Basemap</small>
+                    {bases.map(([k, label]) => (
+                      <label key={k}>
+                        <input type="radio" name="basemap" checked={base === k} onChange={() => setBase(k)} />
+                        {label}
+                      </label>
+                    ))}
+                    <small>Overlays</small>
+                  </>
+                )}
+                {Object.entries(layers).map(([k, v]) => (
+                  <label key={k}>
+                    <input
+                      type="checkbox"
+                      checked={v}
+                      onChange={() => setLayers({ ...layers, [k]: !v })}
+                    />
+                    {k}
+                  </label>
+                ))}
+              </>
             ) : (
               <>
                 <input
