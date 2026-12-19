@@ -3,9 +3,11 @@ data/raw/*
 data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
+
 # secrets / env
 .env
 .aws/
+
 # build artefacts
 node_modules/
 .aws-sam/

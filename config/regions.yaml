@@ -15,8 +15,24 @@ regions:
     mask: kinnaur.geojson
     state: Himachal Pradesh
 
+  - name: Shimla
+    slug: shimla
+    mask: shimla.geojson
+    state: Himachal Pradesh
+
+  # Manali is a town/tehsil INSIDE Kullu district, not a GAUL level-2 unit: needs a hand-drawn polygon.
+  # It overlaps Kullu; keep it as a sub-region (for a focused demo area), do not double-count population.
+  - name: Manali
+    slug: manali
+    mask: manali.geojson
+    state: Himachal Pradesh
+    parent: kullu
+
 network:
   road_classes: [motorway, trunk, primary, secondary, tertiary, unclassified, residential]
   cache_dir: data/processed
 
-winters: ["2022-23", "2023-24", "2024-25", "2025-26"]   # Nov-Mar each
+winters: ["2023-24", "2024-25", "2025-26"]   # Nov-Mar each
+
+# Temporal step for snowfall series used downstream. 6h = sum of 6 hourly ERA5-Land values.
+snowfall_step: 6h

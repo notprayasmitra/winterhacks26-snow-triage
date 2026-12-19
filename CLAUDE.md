@@ -22,5 +22,6 @@ midnight IST 20 Dec 2026 — **one working end-to-end demo beats breadth**.
 - Commit after each milestone with a clear message; report what works vs stubbed.
 
 ## Layout
+Full file map: `STRUCTURE.md` (keep it updated).
 `network/` graph build · `optimizer/` greedy marginal-gain-per-crew-hour + lookahead, baseline ·
 `simulation/` scenarios, metrics, comparison · `backend/` SAM (POST /plan, GET /scenarios) · `web/` MapLibre UI

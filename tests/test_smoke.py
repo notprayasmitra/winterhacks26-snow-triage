@@ -19,4 +19,4 @@ def test_packages_import() -> None:
 def test_regions_config() -> None:
     cfg = yaml.safe_load((ROOT / "config" / "regions.yaml").read_text())
     names = {r["name"] for r in cfg["regions"]}
-    assert names == {"Kullu", "Lahaul and Spiti", "Kinnaur"}
+    assert names == {"Kullu", "Lahaul and Spiti", "Kinnaur", "Shimla", "Manali"}

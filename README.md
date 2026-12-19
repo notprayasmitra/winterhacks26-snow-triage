@@ -2,7 +2,7 @@
 
 > **Which snowed-in road do we clear first? Reconnect the most people with the fewest crew-hours.**
 
-Infrastructure-recovery **decision support** for snowbound Himachal Pradesh (Kullu, Lahaul and Spiti, Kinnaur).
+Infrastructure-recovery **decision support** for snowbound Himachal Pradesh (Kullu, Lahaul and Spiti, Kinnaur, Shimla; Manali as a Kullu sub-region).
 It is *not* a navigation app. Given closed roads, limited clearance crews and estimated clearance times, it
 proposes an order in which to reopen roads — **for human review**.
 
@@ -40,6 +40,8 @@ uv run ruff check . && uv run ruff format --check .
 ```
 
 ## Layout
+See `STRUCTURE.md` for the full map.
+
 `config/` regions.yaml · `data/` raw, processed (gitignored), regions · `gee/` (owner-supplied) ·
 `network/` graph build · `optimizer/` core algorithm · `simulation/` scenarios + metrics ·
 `backend/` SAM + Lambdas · `web/` React app · `tests/` · `docs/`
