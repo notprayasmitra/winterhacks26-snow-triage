@@ -5,6 +5,11 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Added (Frontend — `feat/frontend`)
+- `web/` now includes a React, TypeScript and MapLibre dashboard with interactive road editing, scenario selection, crew and shift controls, strategy playback, recovery metrics, CSV export and a bulletin form.
+- Vite runs the repository's Python scenarios and plan handlers locally. Configure `VITE_API_BASE_URL` or `VITE_API_URL` to use the deployed scenarios, plan and Bedrock bulletin endpoints. Without AWS, bulletin matching is limited to explicit road IDs in the browser demo.
+- Added a bundled terrain layer, historical monthly ERA5-Land totals from the five tracked CSVs, a browser simulation for offline demos and tests comparing it with the Python fallback. See `web/README.md` for setup and source credits.
+
 ### Added (Backend / AWS — `feat/aws-backend`)
 - `backend/template.yaml` and `backend/requirements.txt`: AWS SAM app defining API Gateway (wildcard CORS `*` + `4XX`/`5XX` CORS gateway responses), three Python 3.12 Lambda functions (`POST /plan`, `GET /scenarios`, `POST /parse-bulletin`), DynamoDB table `SnowRecoveryScenarios` (`PAY_PER_REQUEST`), S3 bucket `snow-closure-bulletins-${AWS::AccountId}-${AWS::Region}`, EventBridge `rate(1 hour)` schedule rule, and least-privilege IAM for DynamoDB, S3, and Bedrock (`bedrock:InvokeModel`).
 - `backend/handlers/plan.py` (`POST /plan`): validates `{scenario_id, closed_road_ids, crews, shift_hours}` and delegates to `optimizer.run_plan(scenario=..., closed_road_ids=..., crews=..., shift_hours=...)` when implemented, returning `{"baseline": {"steps": [...], "metrics": {...}}, "optimized": {"steps": [...], "metrics": {...}}}`. Includes a built-in pure-Python graph fallback simulator (highway-first baseline vs marginal pop-per-crew-hour with Dijkstra bridge lookahead) so `/plan` works immediately before `optimizer/` merges. Handles optional `name: null` OSM edges safely.

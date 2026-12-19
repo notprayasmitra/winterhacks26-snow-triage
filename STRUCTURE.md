@@ -37,7 +37,7 @@ Keep this file updated when you add or move things.
 | `optimizer/` | Core algorithm: greedy marginal-gain-per-crew-hour with lookahead, plus the baseline. Pure Python + NetworkX, no AWS imports | 3 |
 | `simulation/` | Scenario generator (closures from altitude and snowfall), metrics (population reconnected over time, time-to-first-hospital, crew-hours), baseline vs optimised comparison and plot | 4 |
 | `backend/` | AWS SAM app (`template.yaml`, `requirements.txt`, `architecture.md`) and Python 3.12 Lambdas in `backend/handlers/` (`plan.py`, `scenarios.py`, `parse_bulletin.py`, `common.py`, `default_scenario.py`) | 5, 7, 8 |
-| `web/` | React + Vite + TypeScript + MapLibre GL front end, hosted on Amplify | 6 |
+| `web/` | React + Vite + TypeScript dashboard. `src/` contains the map, controls, recovery comparison, snowfall history, API client and demo. `local_api.py` connects Vite to local Python handlers. `public/` holds the logo and terrain, and `tests/` checks the frontend against the handlers. See `web/README.md` for Amplify setup. | 6 |
 | `tests/` | pytest suite, including the "minor road beats highway" optimizer test and Bedrock text fixtures | all |
 
 ## Other
