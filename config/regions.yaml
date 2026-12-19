@@ -1,0 +1,22 @@
+# Single source of truth for study regions. Everything downstream reads this file.
+# Masks are GeoJSON polygons in data/regions/<mask>. Source: FAO GAUL level 2 (preferred)
+# or hand-drawn polygons. Masks are NOT yet present (milestone 2 / user-supplied).
+regions:
+  - name: Kullu
+    slug: kullu
+    mask: kullu.geojson
+    state: Himachal Pradesh
+  - name: Lahaul and Spiti
+    slug: lahaul_spiti
+    mask: lahaul_spiti.geojson
+    state: Himachal Pradesh
+  - name: Kinnaur
+    slug: kinnaur
+    mask: kinnaur.geojson
+    state: Himachal Pradesh
+
+network:
+  road_classes: [motorway, trunk, primary, secondary, tertiary, unclassified, residential]
+  cache_dir: data/processed
+
+winters: ["2022-23", "2023-24", "2024-25", "2025-26"]   # Nov-Mar each
