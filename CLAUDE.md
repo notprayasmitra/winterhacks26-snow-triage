@@ -19,7 +19,7 @@ midnight IST 20 Dec 2026 — **one working end-to-end demo beats breadth**.
 - Be honest in docs/UI: label simulated data (crews, clearance times, placeholder snowfall, synthetic villages) as assumptions.
 - Do not write GEE scripts; `gee/` is owned by the project owner.
 - Tests live in `tests/`; the key optimizer test is "minor road beats highway" on a tiny hand-made graph.
-- Commit after each milestone with a clear message; report what works vs stubbed.
+- Do NOT commit or push unless the user explicitly asks. Report what works vs stubbed after each milestone.
 
 ## Layout
 Full file map: `STRUCTURE.md` (keep it updated).
