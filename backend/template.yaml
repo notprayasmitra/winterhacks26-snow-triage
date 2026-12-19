@@ -36,6 +36,7 @@ Globals:
         BULLETINS_BUCKET: !Ref SnowClosureBulletinsBucket
         BEDROCK_MODEL_ID: !Ref BedrockModelId
         BEDROCK_REGION: !Ref BedrockRegion
+        DYNAMODB_ENDPOINT_URL: ""  # empty in AWS; overridden by scripts/local_stack.sh for local tests
 
 Resources:
   SnowTriageApi:

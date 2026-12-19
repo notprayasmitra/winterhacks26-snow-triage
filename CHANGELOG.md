@@ -14,6 +14,10 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 - Tests: `tests/test_optimizer.py` (incl. "minor road beats highway" and lookahead), `tests/test_simulation.py`, `tests/test_bulletin_fixtures.py`. 32 tests pass.
 - Docs: `docs/architecture.md` (system diagram), `docs/writeup.md` (draft with results), `docs/data-sources.md` (real vs simulated, simulation assumptions), README (results, status), SETUP (simulation, SAM build/local/deploy, Location key), STRUCTURE, CLAUDE.md commands.
 
+### Added (local test stack, NOT yet verified end to end)
+- `scripts/local_stack.sh up|down|status`: DynamoDB Local (port 18000) + `sam local start-api` (port 3100; 3000 is often taken) on a private Docker network, no AWS account needed. Bedrock and S3 are not covered locally. First attempt revealed that SAM's `--env-vars` only overrides variables declared in the template, so `DYNAMODB_ENDPOINT_URL` was added (below). Not yet re-run after that fix; paused until the frontend is integrated.
+- `backend/handlers/common.py`: `get_scenarios_table()` honours optional `DYNAMODB_ENDPOINT_URL` (empty in AWS; local testing only). `backend/template.yaml` declares it empty in `Globals`.
+
 ### Removed
 - Local OSM downloads and cache (gitignored; never committed). OSM networks dropped for the demo; `network/build.py` kept.
 
