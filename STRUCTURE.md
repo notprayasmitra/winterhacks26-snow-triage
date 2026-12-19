@@ -9,6 +9,8 @@ Keep this file updated when you add or move things.
 | `README.md` | Pitch, data-honesty table, quick start, milestone status |
 | `CLAUDE.md` | Commands and conventions for coding agents |
 | `STRUCTURE.md` | This file |
+| `CHANGELOG.md` | Running log of changes; read it after every pull/fetch/merge |
+| `SETUP.md` | Fresh-clone setup |
 | `pyproject.toml` | Python project: dependencies, optional extras (`osm`, `plot`, `aws`), ruff and pytest config |
 | `uv.lock` | Locked dependency versions (commit it) |
 | `.python-version` | Pins Python 3.12 for uv |

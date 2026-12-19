@@ -19,6 +19,7 @@ midnight IST 20 Dec 2026 — **one working end-to-end demo beats breadth**.
 - Be honest in docs/UI: label simulated data (crews, clearance times, placeholder snowfall, synthetic villages) as assumptions.
 - `gee/` holds the Earth Engine snowfall export (local CSV output, never Drive). The owner may revise it.
 - Tests live in `tests/`; the key optimizer test is "minor road beats highway" on a tiny hand-made graph.
+- Keep `CHANGELOG.md` updated with every change. After any `git pull`, `fetch`, merge or branch switch, read `CHANGELOG.md` (and `git log`) first to see what teammates changed.
 - Do NOT commit or push unless the user explicitly asks. Report what works vs stubbed after each milestone.
 
 ## Layout
