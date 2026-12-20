@@ -17,6 +17,8 @@ Keep this file updated when you add or move things.
 | `.pre-commit-config.yaml` | Pre-commit hooks: ruff, whitespace, large-file and private-key checks |
 | `.gitignore` | Excludes `data/raw`, `data/processed`, `.env`, `.aws`, `node_modules`, `.aws-sam`, `cdk.out` |
 | `.env.example` | Template of environment variables. Copy to `.env`; never commit real values |
+| `amplify.yml` | Root AWS Amplify Hosting build spec (`web/` build with Node 22, artifact `web/dist`) |
+| `.github/workflows/deploy-amplify.yml` | GitHub Actions CI/CD workflow deploying `web/dist` to Amplify (`dlmckian1dwdo`) on `main` pushes |
 
 ## Configuration
 | Path | Purpose |

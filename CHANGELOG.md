@@ -5,6 +5,11 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Added (CI/CD — Amplify Auto-Deploy)
+- `amplify.yml`: root AWS Amplify Hosting build spec (Node 22 via `nvm`, `cd web && npm ci && npm run build`, `web/dist` artifact, and `VITE_API_BASE_URL`, `VITE_MAP_STYLE_URL`, `VITE_MAP_API_KEY` defaults for `snow-triage-backend` in `us-east-1`).
+- `.github/workflows/deploy-amplify.yml`: GitHub Actions workflow triggered on `push` to `main` (`web/**`, `data/raw/snowfall/**`, `amplify.yml`, workflow file) and `workflow_dispatch` to build `web/dist` and deploy to Amplify app `dlmckian1dwdo` (`main` branch).
+- `STRUCTURE.md`: documented `amplify.yml` and `.github/workflows/deploy-amplify.yml`.
+
 ### Changed (Frontend)
 - The top bar is now a sticky left sidebar (270px) on screens 961px and wider (brand, Dashboard and Recovery plan nav, then backend mode and the ? help button on one row, and Export). Below 961px it stays a stacked top bar. Added a `.shell` wrapper in `web/src/main.tsx` and an override block at the end of `web/src/style.css`.
 - Map: the default basemap is now OpenStreetMap raster tiles covering the whole world (zoom out to see India), with a dashed Himachal Pradesh outline (`web/public/himachal.geojson`, geoBoundaries ADM1 simplified, DataMeet source, CC BY 2.5 IN). If tiles fail to load (offline), the map falls back to the bundled relief image, which keeps the outline. Map layers menu now has a Basemap choice: Standard (OSM), Topographic (OpenTopoMap, contours/hillshade) and Satellite (Esri World Imagery). The initial view is still fitted to the road network. A custom `VITE_MAP_STYLE_URL` still takes priority.

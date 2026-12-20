@@ -1,0 +1,21 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm install 22 && nvm use 22
+        - cd web && npm ci
+    build:
+      commands:
+        - nvm use 22
+        - export VITE_API_BASE_URL="${VITE_API_BASE_URL:-https://exi72kav37.execute-api.us-east-1.amazonaws.com/prod}"
+        - export VITE_MAP_STYLE_URL="${VITE_MAP_STYLE_URL:-https://maps.geo.us-east-1.amazonaws.com/v2/styles/Standard/descriptor}"
+        - export VITE_MAP_API_KEY="${VITE_MAP_API_KEY:-v1.public.eyJqdGkiOiIwN2YzMzg4MC1iMmMzLTQ0NDAtYTc0Yi0zN2Y4MDM2MDBhOWYifWUvxW1vgF8pCATTklZn21r5my1EJh-gLnxNh_AREyN-aWDOObKFQzAvCKSNF6V_8m9BgGdOGAbt-02DSKv4MBBm2v1tch2ksFveZ6sacd14axui_4WIiJe51olp5A0wDu3pvF40P5sEZeeRSKWrRTLnA6YUgBxrbJ8ehfsdqZZ9VLgkEYwaQu1xIGFELs6lXjIT-DFvZRPEKkrz50g_TdnzuUTe-5kJbLhTl0eHK9yCFCafjI6xaRJaVKFNtKvoJldxu00Af0-q-XwJCI0U85xMBsh4ZBajIH7SNhPaORyCYCI7f7rSPYNVuO7Cw3wh-N4qAtB1F8Y-TP-KGhZj-4M.ZWU0ZWIzMTktMWRhNi00Mzg0LTllMzYtNzlmMDU3MjRmYTkx}"
+        - cd web && npm run build
+  artifacts:
+    baseDirectory: web/dist
+    files:
+      - "**/*"
+  cache:
+    paths:
+      - web/node_modules/**/*

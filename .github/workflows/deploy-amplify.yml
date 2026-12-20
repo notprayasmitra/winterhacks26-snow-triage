@@ -1,0 +1,99 @@
+name: Deploy Web to AWS Amplify
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "data/raw/snowfall/**"
+      - "amplify.yml"
+      - ".github/workflows/deploy-amplify.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: amplify-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build web/dist and deploy to Amplify
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: us-east-1
+      AMPLIFY_APP_ID: dlmckian1dwdo
+      AMPLIFY_BRANCH: main
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build production web bundle
+        working-directory: web
+        env:
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL || 'https://exi72kav37.execute-api.us-east-1.amazonaws.com/prod' }}
+          VITE_MAP_STYLE_URL: ${{ secrets.VITE_MAP_STYLE_URL || 'https://maps.geo.us-east-1.amazonaws.com/v2/styles/Standard/descriptor' }}
+          VITE_MAP_API_KEY: ${{ secrets.VITE_MAP_API_KEY || 'v1.public.eyJqdGkiOiIwN2YzMzg4MC1iMmMzLTQ0NDAtYTc0Yi0zN2Y4MDM2MDBhOWYifWUvxW1vgF8pCATTklZn21r5my1EJh-gLnxNh_AREyN-aWDOObKFQzAvCKSNF6V_8m9BgGdOGAbt-02DSKv4MBBm2v1tch2ksFveZ6sacd14axui_4WIiJe51olp5A0wDu3pvF40P5sEZeeRSKWrRTLnA6YUgBxrbJ8ehfsdqZZ9VLgkEYwaQu1xIGFELs6lXjIT-DFvZRPEKkrz50g_TdnzuUTe-5kJbLhTl0eHK9yCFCafjI6xaRJaVKFNtKvoJldxu00Af0-q-XwJCI0U85xMBsh4ZBajIH7SNhPaORyCYCI7f7rSPYNVuO7Cw3wh-N4qAtB1F8Y-TP-KGhZj-4M.ZWU0ZWIzMTktMWRhNi00Mzg0LTllMzYtNzlmMDU3MjRmYTkx' }}
+        run: npm run build
+
+      - name: Package web/dist zip
+        run: |
+          cd web/dist
+          zip -qr /tmp/amplify-web.zip .
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy artifact to AWS Amplify Hosting
+        run: |
+          set -euo pipefail
+          DEPLOYMENT_JSON="$(aws amplify create-deployment \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --region "$AWS_REGION" \
+            --output json)"
+          JOB_ID="$(echo "$DEPLOYMENT_JSON" | jq -r '.jobId')"
+          UPLOAD_URL="$(echo "$DEPLOYMENT_JSON" | jq -r '.zipUploadUrl')"
+
+          curl -fsSL -X PUT --upload-file /tmp/amplify-web.zip "$UPLOAD_URL"
+
+          aws amplify start-deployment \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --job-id "$JOB_ID" \
+            --region "$AWS_REGION" >/dev/null
+
+          for _ in $(seq 1 40); do
+            STATUS="$(aws amplify get-job \
+              --app-id "$AMPLIFY_APP_ID" \
+              --branch-name "$AMPLIFY_BRANCH" \
+              --job-id "$JOB_ID" \
+              --region "$AWS_REGION" \
+              --query 'job.summary.status' \
+              --output text)"
+            echo "Amplify deployment job $JOB_ID status: $STATUS"
+            if [ "$STATUS" = "SUCCEED" ]; then
+              exit 0
+            fi
+            if [ "$STATUS" = "FAILED" ] || [ "$STATUS" = "CANCELLED" ]; then
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "Timed out waiting for Amplify deployment job $JOB_ID"
+          exit 1
