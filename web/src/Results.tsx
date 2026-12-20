@@ -1,4 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react'
+import { runSummary } from './RunContext'
 import {
   ArrowRight,
   ChartNoAxesCombined,
@@ -61,10 +62,18 @@ export function download(report: Report) {
   const { plan, s, c } = report
   const data = [
     ['Snow Triage', s.name, 'Simulated recovery for review', plan.meta?.engine ?? 'API'],
+    ['Simulation', runSummary(s, c, plan)],
     ['Crews', c.crews, 'Shift hours', c.hours],
     ['Blocked road IDs', ...c.closed],
-    ...(s.storm
-      ? [['ERA5-Land storm end (UTC)', s.storm.end, 'Water equivalent (mm)', s.storm.mm]]
+    ...((s.storm ?? s.meta?.default_storm)
+      ? [
+          [
+            'ERA5-Land storm end (UTC)',
+            (s.storm ?? s.meta?.default_storm)!.end,
+            'Water equivalent (mm)',
+            (s.storm ?? s.meta?.default_storm)!.mm,
+          ],
+        ]
       : []),
     ...strategies
       .filter((k) => plan[k].deferred_road_ids)
@@ -152,6 +161,7 @@ export function PlanPreview({ report, open }: { report: Report; open: () => void
           View recovery plan <ArrowRight />
         </button>
       </div>
+      <p className="run-caption">{runSummary(s, c, plan)}</p>
       <div className="preview-body">
         {items.map(([label, key]) => (
           <div key={key}>
@@ -195,6 +205,7 @@ export function Comparison({ report, time }: { report: Report; time?: number }) 
           Download CSV <Download />
         </button>
       </div>
+      <p className="run-caption">{runSummary(report.s, report.c, plan)}</p>
       <div className="compare-body">
         <div className="chart">
           <div className="between row">

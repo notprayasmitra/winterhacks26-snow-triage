@@ -78,6 +78,7 @@ export type Result = {
     total_reconnected_pop: number
     time_to_full_access_hrs: number
     total_crew_hours: number
+    roads_cleared?: number
     newly_reconnected_pop?: number
     initial_connected_pop?: number
     reachable_target_pop?: number
@@ -109,6 +110,8 @@ export type Plan = Record<Strategy, Result> & {
     optimized_summary?: Summary
     engine?: string
     scenario_source?: string
+    // Loaded from the precomputed plans file instead of planned on request (/map page).
+    precomputed?: boolean
   }
 }
 export type Update = {

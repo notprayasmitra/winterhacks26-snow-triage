@@ -27,6 +27,8 @@ import {
   LoaderCircle,
   Timer,
   BookOpen,
+  Map as MapIcon,
+  BarChart3,
 } from 'lucide-react'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/space-grotesk'
@@ -51,7 +53,10 @@ import {
 } from './model'
 import { demo, simulateDemo } from './demo'
 import { fastPlan } from './fastplan'
-import { BUNDLED, DISTRICTS_ID, STATEWIDE_ID, loadBundled, loadStorms } from './statewide'
+import { BUNDLED, DISTRICTS_ID, STATEWIDE_ID, loadBundled, loadPlans, loadStorms, type SavedPlan } from './statewide'
+import { RunContext, closureSource } from './RunContext'
+import { MapPage } from './MapPage'
+import { AnalyticsPage } from './AnalyticsPage'
 import { Regions } from './Regions'
 import { VillageSearch } from './VillageSearch'
 import { Docs } from './Docs'
@@ -169,16 +174,32 @@ function Counter({
 }
 const MapView = memo(Network)
 // Each page has its own URL, so it can be linked, reloaded and reached with Back/Forward.
-type View = 'dashboard' | 'plan' | 'docs'
-const PATHS: Record<View, string> = { dashboard: '/', plan: '/plan', docs: '/docs' }
+type View = 'dashboard' | 'plan' | 'map' | 'analytics' | 'docs'
+const PATHS: Record<View, string> = {
+  dashboard: '/',
+  plan: '/plan',
+  map: '/map',
+  analytics: '/analytics',
+  docs: '/docs',
+}
 const TITLES: Record<View, string> = {
   dashboard: 'Recovery dashboard · Snow Triage',
   plan: 'Recovery plan · Snow Triage',
+  map: 'Storm map · Snow Triage',
+  analytics: 'Analytics · Snow Triage',
   docs: 'Docs · Snow Triage',
 }
 const fromPath = (path: string): View => {
   const p = path.replace(/\/+$/, '')
-  return p === '/plan' ? 'plan' : p === '/docs' ? 'docs' : 'dashboard'
+  return p === '/plan'
+    ? 'plan'
+    : p === '/docs'
+      ? 'docs'
+      : p === '/map'
+        ? 'map'
+        : p === '/analytics'
+          ? 'analytics'
+          : 'dashboard'
 }
 const PLAY_MS = 20000 // a full shift plays in 20 seconds
 const statIcons = [Construction, UsersRound, House, HardHat]
@@ -244,7 +265,9 @@ function App() {
   }, [])
   // Replayed ERA5 storms for the loaded bundled scenario (its unmodified base is kept for re-use).
   const [bundledStorms, setBundledStorms] = useState<{ base: Scenario; storms: Storm[] }>()
-  const preview = view === 'plan' && !!plan
+  const preview = (view === 'plan' || view === 'map') && !!plan
+  // Precomputed optimizer plans per storm for the /map page (empty when the file is missing).
+  const [savedPlans, setSavedPlans] = useState<SavedPlan[]>([])
   const docs = view === 'docs'
   const report = plan && { s, c, plan }
   const stormBase = list.find(
@@ -275,6 +298,34 @@ function App() {
     setPlaying(false)
     show('docs')
     window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+  function openMap() {
+    setPlaying(false)
+    select('')
+    show('map')
+  }
+  function openAnalytics() {
+    setPlaying(false)
+    select('')
+    show('analytics')
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+  function selectSavedPlan(saved: SavedPlan, storm: Storm, target: 'map' | 'plan', autoPlay = false) {
+    const base = bundledStorms?.base ?? s
+    const nextS = stormScenario(base, storm, base.regions?.map((r) => r.name).join(', '))
+    scenario(nextS)
+    setScope({ region: '', count: Math.min(nextS.edges.length > LARGE ? 150 : 15, nextS.edges.length) })
+    settings({ closed: storm.closed, crews: saved.crews, hours: saved.shift_hours })
+    result({ ...saved.plan, meta: { ...saved.plan.meta, precomputed: true } })
+    strategySet('optimized')
+    setTime(0)
+    select('')
+    warn('')
+    setPlaying(autoPlay)
+    if (view !== target) {
+      show(target)
+      if (target === 'plan') window.scrollTo({ top: 0, behavior: 'instant' })
+    }
   }
   // Open a nav link in place; modified clicks (new tab, etc.) keep their browser behaviour.
   const go = (e: MouseEvent, action: () => void) => {
@@ -343,8 +394,9 @@ function App() {
     wait(true)
     warn('')
     try {
-      const [base, found] = await Promise.all([loadBundled(id), loadStorms(id)])
+      const [base, found, saved] = await Promise.all([loadBundled(id), loadStorms(id), loadPlans(id)])
       setBundledStorms({ base, storms: found })
+      setSavedPlans(saved)
       await choose(base, online, nav)
     } catch (e) {
       warn((e as Error).message + ' Showing the Manali demo instead.')
@@ -409,6 +461,15 @@ function App() {
   useEffect(() => {
     if (view === 'plan' && !plan && booted && !busy) show('dashboard', true)
   }, [view, plan, booted, busy])
+  // The storm behind the current closures: an explicit replay, or the scenario's default storm.
+  const activeStorm = s.storm?.end ?? s.meta?.default_storm?.end ?? ''
+  // On /map, preload the active storm's precomputed plan (paused at 0 h) when no plan is open yet.
+  useEffect(() => {
+    if (view !== 'map' || plan || !savedPlans.length || !bundledStorms || busy) return
+    const target = savedPlans.find((p) => p.storm_end === activeStorm) ?? savedPlans[0]
+    const storm = bundledStorms.storms.find((st) => st.end === target.storm_end)
+    if (storm) selectSavedPlan(target, storm, 'map', false)
+  }, [view, plan, savedPlans, bundledStorms, busy, activeStorm])
   useEffect(() => {
     if (!playing) return
     // Advance by elapsed wall-clock time on every frame so the slider and clock glide.
@@ -450,8 +511,6 @@ function App() {
   const regions = useMemo(() => regionStats(s, closed, impact.served), [s, closed, impact])
   const bundled = BUNDLED.has(s.scenario_id)
   const regionLabel = (s.regions ?? []).map((r) => r.name).join(', ')
-  // The storm behind the current closures: an explicit replay, or the scenario's default storm.
-  const activeStorm = s.storm?.end ?? s.meta?.default_storm?.end ?? ''
   function chooseStorm(end: string) {
     if (!bundledStorms) return
     const { base, storms: list } = bundledStorms
@@ -554,6 +613,24 @@ function App() {
               <Route />
               Recovery plan
             </a>
+            <a
+              href={PATHS.map + location.search}
+              aria-current={view === 'map' ? 'page' : undefined}
+              aria-disabled={busy}
+              onClick={(e) => go(e, openMap)}
+            >
+              <MapIcon />
+              Storm map
+            </a>
+            <a
+              href={PATHS.analytics + location.search}
+              aria-current={view === 'analytics' ? 'page' : undefined}
+              aria-disabled={busy}
+              onClick={(e) => go(e, openAnalytics)}
+            >
+              <BarChart3 />
+              Analytics
+            </a>
           </nav>
           <div className="row utilities">
             <button className="mode plain" onClick={() => modal('about')}>
@@ -592,13 +669,76 @@ function App() {
           </div>
         </div>
       </header>
-      <main className={'wrap ' + (preview ? 'view-plan' : 'view-dashboard')}>
+      <main
+        className={
+          view === 'map'
+            ? 'view-map'
+            : 'wrap ' + (preview ? 'view-plan' : view === 'analytics' ? 'view-analytics' : 'view-dashboard')
+        }
+      >
         {docs ? (
           <Docs back={dashboard} />
         ) : loading ? (
           <div className="loading">
             <LoaderCircle /> Loading road network…
           </div>
+        ) : view === 'map' ? (
+          <MapPage
+            s={s}
+            c={c}
+            plan={plan}
+            savedPlans={savedPlans}
+            storms={bundledStorms?.storms ?? []}
+            activeStorm={activeStorm}
+            onSelectSaved={(saved, storm, autoPlay) => selectSavedPlan(saved, storm, 'map', autoPlay)}
+            onLoadDistricts={() => void openBundled(DISTRICTS_ID, false)}
+            strategy={strategy}
+            switchTo={(k) => {
+              strategySet(k)
+              seek(0)
+            }}
+            time={time}
+            seek={seek}
+            playing={playing}
+            play={() => {
+              if (time >= c.hours) setTime(0)
+              setPlaying(!playing)
+              select('')
+            }}
+            closed={closed}
+            reopened={reopened}
+            working={working}
+            served={impact.served}
+            selected={selected}
+            select={select}
+            onToggle={toggle}
+            area={area}
+            onOpenPlan={review}
+            onOpenAnalytics={openAnalytics}
+          />
+        ) : view === 'analytics' ? (
+          <>
+            <AnalyticsPage
+              s={s}
+              c={c}
+              plan={plan}
+              regions={regions}
+              savedPlans={savedPlans}
+              storms={bundledStorms?.storms ?? []}
+              activeStorm={activeStorm}
+              onOpenSaved={(saved, storm, target) => selectSavedPlan(saved, storm, target, target === 'map')}
+              onLoadDistricts={() => void openBundled(DISTRICTS_ID, false)}
+              onRunCurrent={() => void run()}
+              busy={busy}
+            />
+            <footer>
+              <span>Snow Triage · Himachal Pradesh</span>
+              <button className="plain" onClick={() => modal('about')}>
+                {bundled ? 'OpenStreetMap roads · Simulated closures' : 'Simulated estimates · Demo network'}{' '}
+                <CircleHelp />
+              </button>
+            </footer>
+          </>
         ) : (
           <>
             {error && (
@@ -681,6 +821,18 @@ function App() {
                 )}
               </div>
             </div>
+            <RunContext
+              s={s}
+              c={c}
+              plan={plan}
+              title={
+                preview
+                  ? 'Showing plan results for'
+                  : plan
+                    ? 'Showing scenario (plan ready)'
+                    : 'Showing scenario'
+              }
+            />
             <div className="cards">
               {cards.map(([label, value, total], i) => {
                 const Icon = (preview ? planIcons : statIcons)[i]
@@ -890,7 +1042,12 @@ function App() {
             {preview && report ? (
               <>
                 {regions.length > 0 && (
-                  <Regions stats={regions} focus={focusRegion} crews={c.byRegion} />
+                  <Regions
+                    stats={regions}
+                    focus={focusRegion}
+                    crews={c.byRegion}
+                    subtitle={`${closureSource(s, c)} · at ${time.toFixed(1)} h`}
+                  />
                 )}
                 <Comparison report={report} time={time} />
               </>
@@ -902,6 +1059,7 @@ function App() {
                     focus={focusRegion}
                     crews={c.byRegion}
                     setCrews={setRegionCrews}
+                    subtitle={closureSource(s, c)}
                   />
                 )}
                 {report ? (

@@ -7,12 +7,14 @@ export function Regions({
   focus,
   crews,
   setCrews,
+  subtitle,
 }: {
   stats: RegionStat[]
   focus: (id: string) => void
   // District crew pools: crews per region id, editable when setCrews is given.
   crews?: Record<string, number>
   setCrews?: (id: string, n: number) => void
+  subtitle?: string
 }) {
   const top = Math.max(1, ...stats.map((r) => r.affected))
   const hit = stats.filter((r) => r.affected || r.blocked).length
@@ -24,6 +26,7 @@ export function Regions({
           Regions
         </h2>
         <small>
+          {subtitle ? `${subtitle} · ` : ''}
           {hit} of {stats.length} affected
         </small>
       </div>

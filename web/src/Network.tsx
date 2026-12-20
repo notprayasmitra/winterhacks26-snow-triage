@@ -251,6 +251,9 @@ type Props = {
   preview: boolean
   // Zoom request from outside the map (e.g. a region row); `n` re-triggers the same bounds.
   area?: { bounds: Bounds; n: number }
+  // Full-viewport map mode (/map): omit the panel header and keep room for a floating sidebar.
+  embedded?: boolean
+  sidebarOpen?: boolean
 }
 export function Network({
   s,
@@ -264,6 +267,8 @@ export function Network({
   preview,
   schedule,
   area,
+  embedded = false,
+  sidebarOpen = false,
 }: Props) {
   const job = schedule?.steps.find((t) => t.road_id === selected)
   const element = useRef<HTMLDivElement>(null)
@@ -287,7 +292,6 @@ export function Network({
   const tiles = base !== 'relief'
   const [expanded, expand] = useState(false)
   const [layers, setLayers] = useState({
-    Terrain: true,
     Labels: true,
     Facilities: true,
     Settlements: true,
@@ -435,7 +439,7 @@ export function Network({
         m.on('mouseout', () => setHover(''))
       } else m.on('move', () => draw((n) => n + 1))
       m.on('load', () => draw((n) => n + 1))
-      m.scrollZoom.disable()
+      if (!embedded) m.scrollZoom.disable()
       draw((n) => n + 1)
     }
     init().catch(() => {
@@ -453,27 +457,30 @@ export function Network({
     }
   }, [s.scenario_id, styleUrl, base])
   // Push road, settlement and selection state into the GPU layers.
-  const attention = useRef('')
+  const attention = useRef<{ s: Scenario; closed: Set<string>; working: Set<string>; reopened: Set<string> } | null>(null)
   useEffect(() => {
     const m = gl.current
-    if (!large || !ready || !m) return
-    const key = [closed.size, reopened.size, ...working].join(',')
-    if (key !== attention.current) {
-      attention.current = key
-      setData(m, 'attention', attentionData(s, byId, closed, working, reopened))
+    if (!large || !ready || !m) {
+      attention.current = null
+      return
     }
-  }, [ready, closed, working, reopened])
-  const isolatedKey = useRef('')
+    const prev = attention.current
+    if (prev && prev.s === s && prev.closed === closed && prev.working === working && prev.reopened === reopened) return
+    attention.current = { s, closed, working, reopened }
+    setData(m, 'attention', attentionData(s, byId, closed, working, reopened))
+  }, [ready, s, byId, closed, working, reopened])
+  const isolatedKey = useRef<{ s: Scenario; served: Set<string> } | null>(null)
   useEffect(() => {
     const m = gl.current
-    if (!large || !ready || !m) return
-    let key = ''
-    for (const v of s.villages) key += served.has(v.node) ? '1' : '0'
-    if (key !== isolatedKey.current) {
-      isolatedKey.current = key
-      setData(m, 'villages', villageData(s, served))
+    if (!large || !ready || !m) {
+      isolatedKey.current = null
+      return
     }
-  }, [ready, served])
+    const prev = isolatedKey.current
+    if (prev && prev.s === s && prev.served === served) return
+    isolatedKey.current = { s, served }
+    setData(m, 'villages', villageData(s, served))
+  }, [ready, s, served])
   useEffect(() => {
     const m = gl.current
     if (large && ready && m) setData(m, 'focus', focusData(s, byId.get(selected || hover)))
@@ -483,6 +490,7 @@ export function Network({
     if (!large || !ready || !m) return
     setVisible(m, ['villages-cluster', 'villages-point', 'villages-count'], layers.Settlements)
     setVisible(m, ['villages-label'], layers.Settlements && layers.Labels)
+    setVisible(m, ['district-label'], layers.Labels)
     setVisible(m, ['facility-hub', 'facility'], layers.Facilities)
   }, [ready, layers])
   useEffect(() => {
@@ -631,38 +639,48 @@ export function Network({
   const point = place && s.nodes[place],
     village = villages.get(place)
   return (
-    <section className={'panel map-panel ' + (expanded ? 'expanded' : '')} aria-label="Road network">
-      <div className="panel-head">
-        <h2>
-          <MapIcon />
-          Road network
-        </h2>
-        <div className="row map-actions">
-          <button
-            className="small"
-            aria-label="Roads"
-            onClick={() => menuClick('roads')}
-            aria-expanded={menu === 'roads'}
-          >
-            <List /> <span>Roads</span>
-          </button>
-          <button
-            className="small"
-            aria-label="Layers"
-            onClick={() => menuClick('layers')}
-            aria-expanded={menu === 'layers'}
-          >
-            <Layers /> <span>Layers</span>
-          </button>
-          <button
-            className="square"
-            onClick={() => expand(!expanded)}
-            title={expanded ? 'Exit full screen' : 'Full screen'}
-          >
-            {expanded ? <Minimize2 /> : <Maximize2 />}
-          </button>
+    <section
+      className={
+        'panel map-panel ' +
+        (expanded ? 'expanded ' : '') +
+        (embedded ? 'embedded ' : '') +
+        (sidebarOpen ? 'with-sidebar' : '')
+      }
+      aria-label="Road network"
+    >
+      {!embedded && (
+        <div className="panel-head">
+          <h2>
+            <MapIcon />
+            Road network
+          </h2>
+          <div className="row map-actions">
+            <button
+              className="small"
+              aria-label="Roads"
+              onClick={() => menuClick('roads')}
+              aria-expanded={menu === 'roads'}
+            >
+              <List /> <span>Roads</span>
+            </button>
+            <button
+              className="small"
+              aria-label="Layers"
+              onClick={() => menuClick('layers')}
+              aria-expanded={menu === 'layers'}
+            >
+              <Layers /> <span>Layers</span>
+            </button>
+            <button
+              className="square"
+              onClick={() => expand(!expanded)}
+              title={expanded ? 'Exit full screen' : 'Full screen'}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       <div
         className="viewport"
         onPointerDown={(e) => {
@@ -682,10 +700,10 @@ export function Network({
           }
         }}
       >
-        <div className="map-gl" style={{ opacity: layers.Terrain ? 1 : 0 }} ref={element} />
+        <div className="map-gl" ref={element} />
         {width > 0 && svg && (
           <svg className="network" width={width} height={height}>
-            {fallback && layers.Terrain && (
+            {fallback && (
               <image href="/relief.webp" x={x1} y={y1} width={x2 - x1} height={y2 - y1} />
             )}
             {demo &&
@@ -837,6 +855,26 @@ export function Network({
             <path d="M11 1v15l9 6Z" />
           </svg>
         </div>
+        {embedded && (
+          <div className="row map-floating-tools">
+            <button
+              className="small"
+              aria-label="Roads"
+              onClick={() => menuClick('roads')}
+              aria-expanded={menu === 'roads'}
+            >
+              <List /> <span>Roads</span>
+            </button>
+            <button
+              className="small"
+              aria-label="Layers"
+              onClick={() => menuClick('layers')}
+              aria-expanded={menu === 'layers'}
+            >
+              <Layers /> <span>Layers</span>
+            </button>
+          </div>
+        )}
         {((!style && !tiles) || fallback) && (
           <a
             className="attribution"

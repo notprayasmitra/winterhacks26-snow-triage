@@ -11,6 +11,8 @@ import {
   type Storm,
 } from "../src/model";
 import { fastPlan, reconnectHours } from "../src/fastplan";
+import { closureSource, engineLabel, runSummary } from "../src/RunContext";
+import type { SavedPlan } from "../src/statewide";
 
 // The committed statewide scenario built by network/from_extract.py from OpenStreetMap.
 const s = JSON.parse(
@@ -99,5 +101,36 @@ describe("district OSM scenario", () => {
     const later = [...hours.values()].filter((h) => h > 0);
     expect(later.length).toBeGreaterThan(0);
     expect(Math.max(...later)).toBeLessThanOrEqual(c0.hours);
+  });
+  it("bundles precomputed Python optimizer plans for every replayed storm", () => {
+    const saved = JSON.parse(
+      gunzipSync(readFileSync("../data/scenarios/hp_districts_plans.json.gz")).toString(),
+    ) as SavedPlan[];
+    expect(saved).toHaveLength(dStorms.length);
+    for (const storm of dStorms) {
+      const match = saved.find((p) => p.storm_end === storm.end);
+      expect(match).toBeDefined();
+      expect(match!.crews).toBe(20);
+      expect(match!.shift_hours).toBe(72);
+      expect(match!.plan.meta?.engine).toBe("optimizer");
+      expect(match!.plan.optimized.steps.length).toBeGreaterThan(0);
+    }
+  });
+  it("describes the active simulation unambiguously in RunContext", () => {
+    const c0 = defaults(d);
+    expect(closureSource(d, c0)).toContain("Storm");
+    expect(closureSource(d, { ...c0, closed: c0.closed.slice(0, 5) })).toContain("Edited closures");
+    expect(engineLabel()).toBe("Not planned yet");
+    const saved = JSON.parse(
+      gunzipSync(readFileSync("../data/scenarios/hp_districts_plans.json.gz")).toString(),
+    ) as SavedPlan[];
+    const summary = runSummary(d, { ...c0, crews: 20, hours: 72 }, {
+      ...saved[0].plan,
+      meta: { ...saved[0].plan.meta, precomputed: true },
+    });
+    expect(summary).toContain("4 districts (OSM)");
+    expect(summary).toContain("20 crews");
+    expect(summary).toContain("72 h shift");
+    expect(summary).toContain("Python optimizer (precomputed)");
   });
 });

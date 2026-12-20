@@ -32,12 +32,12 @@ const steps = [
     'Press Run optimization. Snow Triage works out two plans: the usual "highway first" approach, and an optimized plan that aims to reconnect the most people for each crew-hour. On a real network the Python optimizer takes about 10 to 30 seconds; the button counts the seconds.',
   ],
   [
-    'Review the recovery plan',
-    'Open Recovery plan. Switch between the two strategies, press play or drag the slider, and watch roads turn from red (blocked) to amber (being cleared) to green (restored). Click a step to see why it was chosen. The Regions table shows each district as the plan plays, and Find a village tells you when a settlement gets its road back under each plan.',
+    'Review the recovery plan or Storm map',
+    'Open Recovery plan to compare strategies step by step, scrub the timeline, check Regions and search in Find a village. Or open Storm map (/map) for a full-screen map with a floating sidebar that plays precomputed Python optimizer plans for any of the 6 storms immediately.',
   ],
   [
-    'Compare and export',
-    'The comparison chart and table show how much sooner people get back to a hospital and a supply centre. Use Export to download everything as a CSV for your report.',
+    'Analyse and export',
+    'Open Analytics (/analytics) to benchmark all 6 historical storms side by side and inspect blocked roads by road class and district. Every stat bar, chart and table states which storm, crew count and planner produced it. Use Export to download the full report as a CSV.',
   ],
 ] as const
 
@@ -50,6 +50,7 @@ const legend = [
   ['Yellow square with a box', 'Supply centre'],
   ['Salmon dot', 'Settlement cut off from a hospital or supply centre'],
   ['Light dot', 'Settlement that can reach both'],
+  ['Dashed district border', 'District boundary and name label (toggle in Layers)'],
 ] as const
 
 const terms = [
@@ -80,6 +81,14 @@ const terms = [
   [
     'Full access',
     'Every settlement can reach both a hospital and a supply centre. A plan can reach this without clearing every road.',
+  ],
+  [
+    'Precomputed plan',
+    'A Python optimizer plan calculated ahead of time for a historical storm (20 shared crews, 72 h shift) so Storm map and Analytics play immediately without waiting on the API.',
+  ],
+  [
+    'Simulation bar',
+    'The summary strip above stat cards, charts and tables showing which network, storm, closures, crew count, shift hours and planner produced those numbers.',
   ],
 ] as const
 
@@ -230,8 +239,8 @@ export function Docs({ back }: { back: () => void }) {
             ))}
           </dl>
           <p className="docs-note">
-            Demo roads follow their real routes (OpenStreetMap). Place markers are approximate, so a
-            short straight link joins a marker that sits off the road.
+            Use <b>Roads</b> to search or filter roads, and <b>Layers</b> to switch basemaps (Road map,
+            Terrain, Satellite) or toggle Labels, Facilities and Settlements.
           </p>
         </section>
 
