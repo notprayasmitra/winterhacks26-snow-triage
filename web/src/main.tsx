@@ -760,10 +760,18 @@ function App() {
                           </select>
                         </label>
                       )}
+                      <p className="closed-status">
+                        <b>{fmt(c.closed.length)}</b> of {fmt(s.edges.length)} roads blocked
+                        {bundledStorms?.storms.find((x) => x.end === activeStorm)?.closed.length === c.closed.length ||
+                        (s.storm && s.storm.closed.length === c.closed.length)
+                          ? ' by this storm'
+                          : ''}. Roads on the map lets you find and toggle them.
+                      </p>
+                      <p className="what-if">Or replace them with random closures (what-if):</p>
                       {s.edges.length > LARGE && (
                         <div className="row scope">
                           <label>
-                            <span>Roads</span>
+                            <span>Close</span>
                             <input
                               type="number"
                               min={1}
@@ -802,18 +810,12 @@ function App() {
                           }
                         >
                           <Shuffle />
-                          Close {fmt(Math.min(scope.count, s.edges.length))} random
+                          Close {fmt(Math.min(scope.count, s.edges.length))} random roads
                         </button>
                         <button disabled={!c.closed.length} onClick={() => change({ ...c, closed: [] })}>
                           Clear all
                         </button>
                       </div>
-                      {s.edges.length > LARGE && (
-                        <p className="hint">
-                          {fmt(c.closed.length)} roads blocked. Use Roads on the map to find, filter and
-                          toggle individual roads.
-                        </p>
-                      )}
                     </div>
                     {!!s.regions?.length && (
                       <div className="crew-mode">

@@ -5,6 +5,9 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Changed (Road closures panel was confusing)
+- The "Roads 150" box looked like the current closure count when a storm had closed 1,178 roads. The panel now puts the real count right under the storm menu ("1,178 of 4,585 roads blocked by this storm") and groups the random tool under "Or replace them with random closures (what-if)", with the box renamed **Close** and the button renamed "Close 150 random roads".
+
 ### Removed (Synthetic stress test)
 - Removed the generated statewide stress-test network (`web/src/synthetic.ts`, `?stress=N`, the "Scale testing" section of the scenario dialog and its captions). The real 4-district network (4,585 roads) now covers large-network testing. `web/tests/scale.test.ts` runs the region-table, paged-list and browser-planner checks on `hp_districts` instead.
 

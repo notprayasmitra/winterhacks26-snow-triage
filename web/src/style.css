@@ -2544,3 +2544,17 @@ dialog:has(.scenario-dialog) {
   border-top: 2px dashed #3d3a30;
   background: none;
 }
+.closures .closed-status {
+  margin: 4px 0 14px;
+  font-size: 14px;
+}
+.closures .closed-status b {
+  font-size: 17px;
+}
+.closures .what-if {
+  margin: 0 0 8px;
+  padding-top: 12px;
+  border-top: 2px dotted #c9c3b4;
+  color: #5d5a52;
+  font-size: 13px;
+}
