@@ -32,6 +32,12 @@ Choose a date under **Scenario → Historical storms**. These 12 presets use the
 
 The API applies `clearance_hours_by_road` for one plan and echoes it in `meta`. This keeps storm durations independent of the saved scenario. Deploy the updated plan handler alongside the frontend. An older endpoint will still run ordinary scenarios, but the dashboard rejects storm comparisons if the hours were ignored. Bulletin submission is disabled during a storm replay.
 
+## Statewide scale
+
+Scenarios may include `regions: [{id, name, parent?}]` and a `region` field on roads and places. Both are optional. With regions present, the dashboard shows a **Regions** table ranked by people cut off, region filters in **Roads**, and region-scoped random closures. Above 400 roads the map switches from the SVG overlay to MapLibre layers (`src/mapLayers.ts`). Roads are drawn by class, settlements cluster, and long plan lists render 50 rows at a time. Settlement labels use the MapLibre demo glyph server and only appear on the built-in basemaps.
+
+To try it without real data, open `/?stress` or choose **Scenario → Scale testing**. `/?stress=8000` sets the number of settlements (200–20,000). This network is **synthetic**: district names are real, and roads, settlements, populations, closures and clearance times are generated. It is planned in the browser by `src/fastplan.ts`, a greedy heuristic, not the Python optimizer, and is never sent to the API.
+
 ## Map and snowfall
 
 MapLibre uses a bundled relief layer by default. Road curves are schematic connections between the supplied endpoints. For Amazon Location set `VITE_MAP_STYLE_URL` to the SAM `MapStyleUrl` and `VITE_MAP_API_KEY` to the public map key **value**, not its name. Vite embeds both in the client. The map sends the key only to the matching Amazon Location origin and falls back to the local relief layer on map errors. A flat SVG view supports browsers without WebGL 2. With a custom basemap, check that its attribution and access restrictions are suitable for your deployment.

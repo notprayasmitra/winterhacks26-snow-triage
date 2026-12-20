@@ -10,7 +10,8 @@ async function request<T>(path: string, body?: object): Promise<T> {
     res = await fetch(base + path, {
       method: body ? 'POST' : 'GET',
       ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(path === '/scenarios' ? 10000 : 45000),
+      // A statewide scenario payload is several MB, so allow longer than a small demo needs.
+      signal: AbortSignal.timeout(path === '/scenarios' ? 30000 : 60000),
     })
   } catch {
     throw new Error('Cannot reach the recovery API. Check the connection and endpoint.')

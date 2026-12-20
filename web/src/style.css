@@ -1634,3 +1634,337 @@ summary {
     box-shadow: 2px 2px var(--ink);
   }
 }
+
+/* State-scale additions: road filters, region table, paged lists, synthetic labelling. */
+select {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  border: var(--line);
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: var(--paper);
+  color: inherit;
+  min-height: 33px;
+  max-width: 100%;
+}
+.road-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.chips {
+  display: flex;
+  border: var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.chips button {
+  border: 0;
+  border-radius: 0;
+  min-height: 31px;
+}
+.chips button + button {
+  border-left: var(--line);
+}
+.chips button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.road-filters select {
+  flex: 1;
+}
+.map-menu .more,
+.hint {
+  font-size: 12px;
+  color: #59564b;
+  margin: 8px 0 0;
+  line-height: 1.4;
+}
+button.more {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid #c6c1b6;
+  font-size: 13px;
+  background: #ece9df;
+  flex-shrink: 0;
+}
+.scope {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.scope label {
+  font-size: 13px;
+  font-weight: 650;
+  gap: 6px;
+}
+.scope input {
+  width: 72px;
+  border: var(--line);
+  border-radius: 4px;
+  padding: 6px;
+  font: 600 13px var(--mono);
+}
+.closures .hint {
+  margin: 0;
+}
+.storm-caption.synthetic b {
+  background: #ffab96;
+}
+.scenario-option.synthetic {
+  background: #f1ece0;
+}
+.dialog-body code {
+  font: 600 13px var(--mono);
+}
+.legend b.cluster {
+  width: 16px;
+  height: 16px;
+  background: #fffdf4;
+  box-shadow: inset 0 0 0 3px #ffb5a4;
+}
+.regions {
+  margin-bottom: 25px;
+  overflow: hidden;
+}
+.regions-body {
+  padding: 10px 22px 18px;
+  overflow-x: auto;
+}
+.regions td:last-child,
+.regions th:last-child {
+  background: none;
+  width: 44px;
+}
+.regions td span {
+  color: #77736a;
+  font-weight: 500;
+}
+.regions tr.calm td {
+  color: #77736a;
+}
+.regions .bar {
+  position: relative;
+  min-width: 120px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.regions .bar i {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  background: #ffab96;
+  border-radius: 2px;
+}
+.regions .bar b {
+  position: relative;
+  font-weight: 800;
+}
+.regions-body > p {
+  font-size: 13px;
+  margin-top: 12px;
+  color: #59564b;
+}
+@media (max-width: 760px) {
+  .regions-body {
+    padding: 8px 12px 14px;
+  }
+  .regions th,
+  .regions td {
+    padding: 8px 4px;
+    font-size: 13px;
+  }
+  .regions .bar {
+    min-width: 70px;
+  }
+}
+.closures:has(.scope) {
+  flex: none;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+/* Dashboard (situation now) and Recovery plan (proposed outcome) read as different pages. */
+.intro .title {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.lede {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: #59564b;
+}
+.lede .plain {
+  min-height: 0;
+  padding: 0;
+  font-weight: 750;
+  gap: 6px;
+}
+.lede .plain svg {
+  width: 16px;
+  height: 16px;
+}
+.view-plan .intro .title {
+  border-left: 7px solid #117362;
+  padding-left: 14px;
+}
+.view-plan .stat:nth-child(1) {
+  --tone: #a4d8bb;
+}
+.view-plan .stat:nth-child(2) {
+  --tone: #c4b9ee;
+}
+.view-plan .stat:nth-child(3) {
+  --tone: #ffdf79;
+}
+.view-plan .stat:nth-child(4) {
+  --tone: #ffab96;
+}
+.preview-panel {
+  margin-bottom: 25px;
+  overflow: hidden;
+}
+.preview-body {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.preview-body > div {
+  display: grid;
+  gap: 4px;
+  padding: 18px 24px;
+}
+.preview-body > div + div {
+  border-left: var(--line);
+}
+.preview-body strong {
+  font-size: clamp(26px, 2.4vw, 36px);
+  font-weight: 900;
+  letter-spacing: -0.05em;
+  line-height: 1.1;
+  color: #117362;
+}
+.preview-body span {
+  font-size: 13px;
+  font-weight: 650;
+  color: #59564b;
+}
+.view-plan .comparison {
+  margin-bottom: 25px;
+}
+@media (max-width: 760px) {
+  .preview-body {
+    grid-template-columns: 1fr;
+  }
+  .preview-body > div {
+    padding: 12px 16px;
+  }
+  .preview-body > div + div {
+    border-left: none;
+    border-top: var(--line);
+  }
+  .view-plan .intro .title {
+    border-left-width: 5px;
+    padding-left: 10px;
+  }
+}
+
+/* Timeline: smooth progress fill, step ticks and milestone markers. */
+.scrub {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 14px;
+}
+.scrub input[type='range'] {
+  margin: 2px 0 0;
+  background: linear-gradient(to right, #117362 var(--p), #ddd8ca var(--p));
+}
+.scrub .tick {
+  position: absolute;
+  top: 14px;
+  width: 2px;
+  height: 5px;
+  margin-left: -1px;
+  background: #a9a595;
+  pointer-events: none;
+}
+.scrub .tick.passed {
+  background: #117362;
+}
+.scrub .mark {
+  position: absolute;
+  top: 17px;
+  width: 11px;
+  height: 11px;
+  min-height: 0;
+  padding: 0;
+  margin-left: -5.5px;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: var(--paper);
+  transform: rotate(45deg);
+  box-shadow: none;
+}
+.scrub .mark.passed {
+  background: #117362;
+}
+.scrub .mark:hover {
+  background: var(--yellow);
+  transform: rotate(45deg) scale(1.2);
+}
+.clock {
+  min-width: 9.5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.milestones button {
+  min-height: 0;
+  padding: 4px 9px;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+  box-shadow: none;
+}
+.milestones i {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: var(--paper);
+  transform: rotate(45deg);
+}
+.milestones .passed i {
+  background: #117362;
+}
+.milestones b {
+  font: 600 11px var(--mono);
+  color: #59564b;
+}
+.timeline p.leftover {
+  align-items: flex-start;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #59564b;
+}
+.leftover svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #cf493a;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   UsersRound,
@@ -25,29 +25,39 @@ import {
   Play,
   Check,
   LoaderCircle,
+  Timer,
+  BookOpen,
 } from 'lucide-react'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/space-grotesk'
 import '@fontsource/ibm-plex-mono/latin-600.css'
 import './style.css'
 import {
+  LARGE,
   access,
   defaults,
   fmt,
   randomRoads,
+  regionBounds,
+  regionStats,
   stormDate,
   stormScenario,
+  type Bounds,
   type Settings,
   type Scenario,
   type Plan,
   type Strategy,
 } from './model'
 import { demo, simulateDemo } from './demo'
+import { fastPlan } from './fastplan'
+import { SYNTHETIC_ID, statewide } from './synthetic'
+import { Regions } from './Regions'
+import { Docs } from './Docs'
 import * as api from './api'
 import Snowfall from './Snowfall'
 import storms from './storms.json'
 import { Network } from './Network'
-import { Comparison, download, Sequence } from './Results'
+import { Comparison, PlanPreview, download, gained, Sequence } from './Results'
 
 function Dialog({
   title,
@@ -155,14 +165,26 @@ function Counter({
     </div>
   )
 }
+const MapView = memo(Network)
+const PLAY_MS = 20000 // a full shift plays in 20 seconds
 const statIcons = [Construction, UsersRound, House, HardHat]
+// The plan view reports outcomes, not the current situation, so its cards have their own icons.
+const planIcons = [UsersRound, Timer, HardHat, Construction]
+// Browser planning: the exhaustive demo simulator for small graphs, a fast heuristic for large ones.
+const offlinePlan = (s: Scenario, c: Settings) =>
+  s.edges.length > LARGE ? fastPlan(s, c) : simulateDemo(s, c)
+// ?stress=5000 opens the synthetic statewide network with that many settlements.
+const stressSize = Math.min(20000, Math.max(200, +(new URLSearchParams(location.search).get('stress') ?? 0) || 2500))
+const stressRequested = new URLSearchParams(location.search).has('stress')
+let stressCache: Scenario | undefined
+const stress = () => (stressCache ??= statewide(stressSize))
 function App() {
   const [online, connect] = useState(!!api.base)
   const [list, setList] = useState<Scenario[]>([demo]),
     [s, scenario] = useState(demo)
   const [c, settings] = useState(defaults(demo)),
     [plan, result] = useState<Plan>()
-  const [view, show] = useState<'dashboard' | 'plan'>('dashboard')
+  const [view, show] = useState<'dashboard' | 'plan' | 'docs'>('dashboard')
   const [dialog, open] = useState(''),
     [busy, wait] = useState(!!api.base),
     [error, warn] = useState('')
@@ -171,7 +193,10 @@ function App() {
     [strategy, strategySet] = useState<Strategy>('optimized')
   const [selected, select] = useState('')
   const [loading, load] = useState(!!api.base)
+  const [area, zoomTo] = useState<{ bounds: Bounds; n: number }>()
+  const [scope, setScope] = useState({ region: '', count: 15 })
   const preview = view === 'plan' && !!plan
+  const docs = view === 'docs'
   const report = plan && { s, c, plan }
   const stormBase = list.find(
     (item) =>
@@ -190,6 +215,11 @@ function App() {
     seek(0)
     show('dashboard')
   }
+  function openDocs() {
+    setPlaying(false)
+    show('docs')
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
   function change(next: Settings) {
     settings(next)
     dashboard()
@@ -201,7 +231,9 @@ function App() {
     warn('')
     seek(0)
     try {
-      const p = remote ? await api.plan(next, config) : simulateDemo(next, config)
+      // Synthetic scenarios only exist in the browser, so they never go to the API.
+      const p =
+        remote && !next.meta?.synthetic ? await api.plan(next, config) : offlinePlan(next, config)
       result(p)
       if (review) {
         strategySet('optimized')
@@ -225,6 +257,7 @@ function App() {
   async function choose(next: Scenario, remote = online) {
     scenario(next)
     const config = defaults(next)
+    setScope({ region: '', count: Math.min(next.edges.length > LARGE ? 150 : 15, next.edges.length) })
     change(config)
     await run(next, config, false, remote)
   }
@@ -241,6 +274,7 @@ function App() {
           data.scenarios.find((x) => x.scenario_id === data.default_scenario_id) ?? data.scenarios[0],
           true,
         )
+        if (stressRequested) await choose(stress(), true)
         if (data.warning)
           warn('The API is serving the built-in scenario. Saved scenarios are unavailable.')
         load(false)
@@ -250,7 +284,7 @@ function App() {
       }
     connect(false)
     setList([demo])
-    await choose(demo, false)
+    await choose(stressRequested ? stress() : demo, false)
     if (remote)
       warn(
         (api.local ? 'Local Python backend unavailable.' : 'API unavailable.') +
@@ -263,12 +297,29 @@ function App() {
   }, [])
   useEffect(() => {
     if (!playing) return
-    const timer = setInterval(() => setTime((h) => Math.min(c.hours, h + c.hours / 240)), 75)
-    return () => clearInterval(timer)
+    // Advance by elapsed wall-clock time on every frame so the slider and clock glide.
+    let frame = 0,
+      last = performance.now()
+    const tick = (now: number) => {
+      const dt = Math.min(now - last, 100)
+      last = now
+      setTime((h) => Math.min(c.hours, h + (dt * c.hours) / PLAY_MS))
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
   }, [playing, c.hours])
   useEffect(() => {
     if (time >= c.hours) setPlaying(false)
   }, [time, c.hours])
+  // Roads only change state when a job starts or ends, so recompute the map state at those
+  // moments rather than on every animation frame.
+  const phase = useMemo(() => {
+    if (!preview) return 0
+    let n = 0
+    for (const t of plan[strategy].steps) n += +(t.start_hour <= time) + +(t.end_hour <= time)
+    return n
+  }, [plan, strategy, preview, time])
   const { closed, reopened, working, impact } = useMemo(() => {
     const closed = new Set(c.closed),
       working = new Set<string>(),
@@ -281,7 +332,14 @@ function App() {
         } else if (t.start_hour <= time) working.add(t.road_id)
       }
     return { closed, reopened, working, impact: access(s, closed) }
-  }, [s, c, plan, strategy, time, preview])
+  }, [s, c, plan, strategy, phase, preview])
+  const regions = useMemo(() => regionStats(s, closed, impact.served), [s, closed, impact])
+  function focusRegion(id: string) {
+    const bounds = regionBounds(s, id)
+    if (!bounds) return
+    zoomTo((a) => ({ bounds, n: (a?.n ?? 0) + 1 }))
+    document.querySelector('.map-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
   const review = () => {
     seek(0)
     show('plan')
@@ -291,17 +349,39 @@ function App() {
     setPlaying(false)
     open(name)
   }
-  const cards = [
-    ['Roads blocked', closed.size],
-    ['People affected', impact.affected],
-    ['Isolated villages', impact.isolated.length],
-    preview
-      ? ([
-          'Crews working',
-          plan[strategy].steps.reduce((sum, t) => sum + (working.has(t.road_id) ? t.crews_used : 0), 0),
-        ] as const)
-      : (['Available crews', c.crews] as const),
-  ] as const
+  // Stable identity so the memoized map is not re-rendered on every animation frame.
+  const latest = useRef({ c, change })
+  latest.current = { c, change }
+  const toggle = useCallback((id: string) => {
+    const { c, change } = latest.current
+    change({
+      ...c,
+      closed: c.closed.includes(id) ? c.closed.filter((k) => k !== id) : [...c.closed, id],
+    })
+  }, [])
+  // [label, value, optional "/ total" suffix]
+  const cards: (readonly [string, string, string?])[] = selectedResult
+    ? [
+        [
+          'People reconnected',
+          fmt(gained(selectedResult, time)),
+          fmt(gained(selectedResult, c.hours)),
+        ],
+        [
+          'Time to full access',
+          selectedResult.metrics.full_access_achieved === false
+            ? 'Not reached'
+            : selectedResult.metrics.time_to_full_access_hrs + ' h',
+        ],
+        ['Crew-hours used', fmt(selectedResult.metrics.total_crew_hours)],
+        ['Still blocked', fmt(closed.size), fmt(c.closed.length)],
+      ]
+    : [
+        ['Roads blocked', fmt(closed.size), fmt(s.edges.length)],
+        ['People affected', fmt(impact.affected)],
+        ['Isolated villages', fmt(impact.isolated.length)],
+        ['Available crews', fmt(c.crews)],
+      ]
   return (
     <>
       <div className="shell">
@@ -312,7 +392,7 @@ function App() {
             Snow Triage
           </button>
           <nav>
-            <button disabled={busy} aria-current={!preview ? 'page' : undefined} onClick={dashboard}>
+            <button disabled={busy} aria-current={!preview && !docs ? 'page' : undefined} onClick={dashboard}>
               <LayoutDashboard />
               Dashboard
             </button>
@@ -336,6 +416,15 @@ function App() {
                     : 'API mode'
                 : 'Demo mode'}
             </button>
+            <button
+              className="docs plain"
+              aria-current={docs ? 'page' : undefined}
+              title="What Snow Triage does and how to use it"
+              onClick={openDocs}
+            >
+              <BookOpen />
+              <span>Docs</span>
+            </button>
             <button className="square" title="Help and data sources" onClick={() => modal('about')}>
               <CircleHelp />
             </button>
@@ -352,8 +441,10 @@ function App() {
           </div>
         </div>
       </header>
-      <main className="wrap">
-        {loading ? (
+      <main className={'wrap ' + (preview ? 'view-plan' : 'view-dashboard')}>
+        {docs ? (
+          <Docs back={dashboard} />
+        ) : loading ? (
           <div className="loading">
             <LoaderCircle /> Loading road network…
           </div>
@@ -379,7 +470,24 @@ function App() {
               </div>
             )}
             <div className="intro">
-              <h1>{preview ? 'Recovery plan' : 'Recovery dashboard'}</h1>
+              <div className="title">
+                <h1>{preview ? 'Recovery plan' : 'Recovery dashboard'}</h1>
+                {preview ? (
+                  <p className="lede">
+                    <button className="plain" onClick={dashboard}>
+                      <ArrowLeft />
+                      Edit scenario
+                    </button>
+                    <small>
+                      {c.crews} crews · {c.hours}h shift · Simulated, for review
+                    </small>
+                  </p>
+                ) : (
+                  <p className="lede">
+                    <small>Current closures · Who is cut off right now</small>
+                  </p>
+                )}
+              </div>
               <div className="row scenario">
                 <small>Scenario</small>
                 <button onClick={() => modal('scenario')} disabled={busy}>
@@ -393,6 +501,12 @@ function App() {
                 </button>
               </div>
             </div>
+            {s.meta?.synthetic && (
+              <div className="storm-caption synthetic">
+                <b>Synthetic statewide network</b> Generated roads, settlements, populations, closures and
+                clearance times for testing the dashboard at state scale. Not real data.
+              </div>
+            )}
             {s.storm && (
               <div className="storm-caption">
                 <b>ERA5-Land · {s.storm.mm} mm water equivalent over 72 h</b> Manali and Lahaul-Spiti ·
@@ -400,24 +514,24 @@ function App() {
               </div>
             )}
             <div className="cards">
-              {cards.map(([label, n], i) => {
-                const Icon = statIcons[i]
+              {cards.map(([label, value, total], i) => {
+                const Icon = (preview ? planIcons : statIcons)[i]
                 return (
                   <div className="stat panel" key={label}>
                     <div>
                       <small>{label}</small>
                       <strong
                         style={
-                          i === 1
+                          value.length > 6
                             ? {
                                 fontSize:
-                                  'min(clamp(30px, 3.22vw, 54px), ' + 103 / fmt(n).length + 'cqw)',
+                                  'min(clamp(30px, 3.22vw, 54px), ' + 103 / value.length + 'cqw)',
                               }
                             : undefined
                         }
                       >
-                        {fmt(n)}
-                        {i === 0 && <em> / {s.edges.length}</em>}
+                        {value}
+                        {total && <em> / {total}</em>}
                       </strong>
                     </div>
                     <span className="stat-icon" aria-hidden="true">
@@ -428,16 +542,12 @@ function App() {
               })}
             </div>
             <div className="workspace" inert={busy}>
-              <Network
+              <MapView
                 key={s.scenario_id + (s.storm?.end ?? '') + view}
                 schedule={selectedResult}
+                area={area}
                 {...{ s, closed, reopened, working, served: impact.served, selected, select, preview }}
-                onToggle={(id) =>
-                  change({
-                    ...c,
-                    closed: c.closed.includes(id) ? c.closed.filter((k) => k !== id) : [...c.closed, id],
-                  })
-                }
+                onToggle={toggle}
               />
               {preview && report ? (
                 <Sequence
@@ -470,15 +580,60 @@ function App() {
                         <Construction />
                         Road closures
                       </h3>
+                      {s.edges.length > LARGE && (
+                        <div className="row scope">
+                          <label>
+                            <span>Roads</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={s.edges.length}
+                              value={scope.count}
+                              onChange={(e) =>
+                                setScope({
+                                  ...scope,
+                                  count: Math.max(1, Math.min(s.edges.length, Math.round(+e.target.value) || 1)),
+                                })
+                              }
+                            />
+                          </label>
+                          {!!s.regions?.length && (
+                            <label>
+                              <span>In</span>
+                              <select
+                                value={scope.region}
+                                onChange={(e) => setScope({ ...scope, region: e.target.value })}
+                              >
+                                <option value="">Whole state</option>
+                                {s.regions.map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    {r.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                      )}
                       <div className="row">
-                        <button onClick={() => change({ ...c, closed: randomRoads(s) })}>
+                        <button
+                          onClick={() =>
+                            change({ ...c, closed: randomRoads(s, scope.count, scope.region) })
+                          }
+                        >
                           <Shuffle />
-                          Close {Math.min(15, s.edges.length)} random
+                          Close {fmt(Math.min(scope.count, s.edges.length))} random
                         </button>
                         <button disabled={!c.closed.length} onClick={() => change({ ...c, closed: [] })}>
                           Clear all
                         </button>
                       </div>
+                      {s.edges.length > LARGE && (
+                        <p className="hint">
+                          {fmt(c.closed.length)} roads blocked. Use Roads on the map to find, filter and
+                          toggle individual roads.
+                        </p>
+                      )}
                     </div>
                     <Counter
                       label="Clearance crews"
@@ -504,31 +659,25 @@ function App() {
                 </section>
               )}
             </div>
-            {preview && (
-              <div className="back row between">
-                <button className="plain" onClick={dashboard}>
-                  <ArrowLeft />
-                  Edit scenario
-                </button>
-                <small>
-                  {c.crews} crews · {c.hours}h shift · For review
-                </small>
-              </div>
-            )}
-            {report ? (
-              <Comparison
-                report={report}
-                time={preview ? time : undefined}
-                open={preview ? undefined : review}
-              />
+            {preview && report ? (
+              <Comparison report={report} time={time} />
             ) : (
-              <section className="panel empty">
-                {busy
-                  ? 'Calculating both plans…'
-                  : 'Run optimization to compare recovery under the new settings.'}
-              </section>
+              <>
+                {regions.length > 0 && (
+                  <Regions stats={regions} focus={focusRegion} synthetic={s.meta?.synthetic} />
+                )}
+                {report ? (
+                  <PlanPreview report={report} open={review} />
+                ) : (
+                  <section className="panel empty">
+                    {busy
+                      ? 'Calculating both plans…'
+                      : 'Run optimization to compare recovery under the new settings.'}
+                  </section>
+                )}
+                <Snowfall />
+              </>
             )}
-            <Snowfall />
             <footer>
               <span>Snow Triage · Himachal Pradesh</span>
               <button className="plain" onClick={() => modal('about')}>
@@ -557,6 +706,25 @@ function App() {
               {item === s && <Check />}
             </button>
           ))}
+          <h3>Scale testing</h3>
+          <button
+            className="scenario-option synthetic"
+            onClick={() => {
+              open('')
+              choose(stress())
+            }}
+          >
+            <span>
+              Statewide stress test (synthetic)
+              <p>
+                About {fmt(stressSize)} generated settlements across Himachal&apos;s 12 districts. Tests
+                the map, region table and long plans at state scale. Planned in the browser with a fast
+                heuristic, not the Python optimizer. Add <code>?stress=8000</code> to the URL to change
+                the size.
+              </p>
+            </span>
+            {s.scenario_id === SYNTHETIC_ID && <Check />}
+          </button>
           {stormBase && (
             <>
               <h3>Historical storms</h3>
@@ -621,7 +789,9 @@ function App() {
                 ? 'Python optimizer'
                 : engine === 'browser_demo'
                   ? 'Browser simulation'
-                  : 'Backend fallback'}
+                  : engine === 'browser_fast'
+                    ? 'Browser heuristic for large networks'
+                    : 'Backend fallback'}
             </p>
           )}
           {plan?.meta?.assumptions?.length ? (

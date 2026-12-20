@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useLayoutEffect } from 'react'
+import { useRef, useState, useEffect, useLayoutEffect, useMemo } from 'react'
 import {
   Box,
   Layers,
@@ -14,7 +14,29 @@ import {
 } from 'lucide-react'
 import type { Map as MapGL, StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { fmt, roadName, type Point, type Scenario, type Road, type Result } from './model'
+import {
+  LARGE,
+  filterRoads,
+  fmt,
+  roadName,
+  type Bounds,
+  type Point,
+  type RoadFilter,
+  type Scenario,
+  type Road,
+  type Result,
+} from './model'
+import {
+  GLYPHS,
+  HIT_LAYERS,
+  addNetworkLayers,
+  attentionData,
+  expandCluster,
+  focusData,
+  setData,
+  setVisible,
+  villageData,
+} from './mapLayers'
 
 const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL
 const mapKey = import.meta.env.VITE_MAP_API_KEY
@@ -62,6 +84,7 @@ const tileSources = {
 function basemap(base: Base): StyleSpecification {
   return {
     version: 8,
+    glyphs: GLYPHS,
     sources: {
       base:
         base === 'relief'
@@ -183,6 +206,8 @@ type Props = {
   select: (id: string) => void
   schedule?: Result
   preview: boolean
+  // Zoom request from outside the map (e.g. a region row); `n` re-triggers the same bounds.
+  area?: { bounds: Bounds; n: number }
 }
 export function Network({
   s,
@@ -195,6 +220,7 @@ export function Network({
   select,
   preview,
   schedule,
+  area,
 }: Props) {
   const job = schedule?.steps.find((t) => t.road_id === selected)
   const element = useRef<HTMLDivElement>(null)
@@ -211,6 +237,14 @@ export function Network({
   })
   const [menu, setMenu] = useState(''),
     [query, search] = useState('')
+  const [roadFilter, filter] = useState<RoadFilter>({ status: 'all', region: '' })
+  // Large networks draw with MapLibre layers; the SVG overlay remains for small ones and for
+  // browsers without WebGL 2.
+  const large = s.edges.length > LARGE
+  const [ready, setReady] = useState(false)
+  const byId = useMemo(() => new Map(s.edges.map((e) => [e.id, e])), [s])
+  const bridge = useRef({ served, act: { road: (_: Road) => {}, place: (_: string) => {}, clear: () => {} } })
+  bridge.current.served = served
   const [hover, setHover] = useState(''),
     [place, pick] = useState('')
   const [size, resize] = useState([0, 0]),
@@ -283,7 +317,31 @@ export function Network({
       })
       m.touchZoomRotate.disableRotation()
       m.keyboard.disableRotation()
-      m.on('move', () => draw((n) => n + 1))
+      if (large) {
+        m.on('load', () => {
+          addNetworkLayers(m, s, bridge.current.served, !style)
+          setReady(true)
+        })
+        m.on('click', (e) => {
+          const [f] = m.queryRenderedFeatures(e.point, {
+            layers: HIT_LAYERS.filter((id) => m.getLayer(id)),
+          })
+          if (!f) return bridge.current.act.clear()
+          if (f.layer.id === 'villages-cluster') return void expandCluster(m, f)
+          if (f.layer.id === 'roads-hit') {
+            const road = byId.get(String(f.properties.id))
+            if (road) bridge.current.act.road(road)
+          } else bridge.current.act.place(String(f.properties.node))
+        })
+        m.on('mousemove', (e) => {
+          const [f] = m.queryRenderedFeatures(e.point, {
+            layers: HIT_LAYERS.filter((id) => m.getLayer(id)),
+          })
+          m.getCanvas().style.cursor = f ? 'pointer' : ''
+          setHover(f?.layer.id === 'roads-hit' ? String(f.properties.id) : '')
+        })
+        m.on('mouseout', () => setHover(''))
+      } else m.on('move', () => draw((n) => n + 1))
       m.on('load', () => draw((n) => n + 1))
       m.scrollZoom.disable()
       draw((n) => n + 1)
@@ -297,10 +355,47 @@ export function Network({
     })
     return () => {
       live = false
+      setReady(false)
       gl.current?.remove()
       gl.current = null
     }
   }, [s.scenario_id, style, base])
+  // Push road, settlement and selection state into the GPU layers.
+  const attention = useRef('')
+  useEffect(() => {
+    const m = gl.current
+    if (!large || !ready || !m) return
+    const key = [closed.size, reopened.size, ...working].join(',')
+    if (key !== attention.current) {
+      attention.current = key
+      setData(m, 'attention', attentionData(s, byId, closed, working, reopened))
+    }
+  }, [ready, closed, working, reopened])
+  const isolatedKey = useRef('')
+  useEffect(() => {
+    const m = gl.current
+    if (!large || !ready || !m) return
+    let key = ''
+    for (const v of s.villages) key += served.has(v.node) ? '1' : '0'
+    if (key !== isolatedKey.current) {
+      isolatedKey.current = key
+      setData(m, 'villages', villageData(s, served))
+    }
+  }, [ready, served])
+  useEffect(() => {
+    const m = gl.current
+    if (large && ready && m) setData(m, 'focus', focusData(s, byId.get(selected || hover)))
+  }, [ready, selected, hover])
+  useEffect(() => {
+    const m = gl.current
+    if (!large || !ready || !m) return
+    setVisible(m, ['villages-cluster', 'villages-point', 'villages-count'], layers.Settlements)
+    setVisible(m, ['villages-label'], layers.Settlements && layers.Labels)
+    setVisible(m, ['facility-hub', 'facility'], layers.Facilities)
+  }, [ready, layers])
+  useEffect(() => {
+    if (area) gl.current?.fitBounds(area.bounds, { padding: pad, duration: 400, maxZoom: 12 })
+  }, [area?.n])
   useLayoutEffect(() => {
     if (width && height) {
       gl.current?.resize()
@@ -345,7 +440,11 @@ export function Network({
   }
   const [x1, y1] = project({ lon: west, lat: north }),
     [x2, y2] = project({ lon: east, lat: south })
-  const positions = Object.fromEntries(Object.entries(s.nodes).map(([id, p]) => [id, project(p)]))
+  // With GPU layers active nothing below is drawn, so skip projecting thousands of nodes.
+  const svg = !large || fallback
+  const positions: Record<string, number[]> = svg
+    ? Object.fromEntries(Object.entries(s.nodes).map(([id, p]) => [id, project(p)]))
+    : {}
   const services = new Map<string, string[]>()
   for (const p of [...s.hospitals, ...s.supply])
     services.set(p.node, [...(services.get(p.node) ?? []), p.name])
@@ -353,14 +452,14 @@ export function Network({
     ([a], [b]) => (priority.indexOf(a) + 1 || 99) - (priority.indexOf(b) + 1 || 99),
   )
   const occupied: number[][] = [[width - (small ? 46 : 58), 0, width, small ? 110 : 161]]
-  if (layers.Facilities)
+  if (layers.Facilities && svg)
     for (const id of services.keys()) {
       const [x, y] = positions[id]
       occupied.push([x - 12, y - 12, x + 38, y + 12])
     }
   if (layers.Settlements) for (const [, [x, y]] of nodes) occupied.push([x - 4, y - 4, x + 4, y + 4])
   const villages = new Map(s.villages.map((v) => [v.node, v]))
-  const names = nodes.map(([id, [x, y]]) => {
+  const names = (large ? [] : nodes).map(([id, [x, y]]) => {
     const name = (s.nodes[id].name || villages.get(id)?.name || '').replace(' (Spiti)', '')
     if (!name || x < 0 || y < 0 || x > width || y > height) return
     const [dx, dy] = labels[id] ?? [9, 3],
@@ -393,10 +492,21 @@ export function Network({
     pick('')
     select(e.id === selected ? '' : e.id)
   }
-  const matches = s.edges.filter((e) =>
-    (e.id + ' ' + roadName(e)).toLowerCase().includes(query.toLowerCase()),
-  )
-  const road = s.edges.find((e) => e.id === selected)
+  bridge.current.act = {
+    road: roadClick,
+    place: (id) => {
+      pick(id)
+      select('')
+      setMenu('')
+    },
+    clear: () => {
+      pick('')
+      select('')
+      setMenu('')
+    },
+  }
+  const matches = filterRoads(s, closed, { ...roadFilter, query })
+  const road = byId.get(selected)
   useEffect(() => {
     if (!road) return
     pick('')
@@ -404,7 +514,17 @@ export function Network({
     setHover('')
     const pts = [s.nodes[road.u], s.nodes[road.v]]
     const [a, b] = pts.map(project)
-    if ([a, b].some(([x, y]) => x < 20 || x > width - 20 || y < 20 || y > height - 20)) fit()
+    const outside = [a, b].some(([x, y]) => x < 20 || x > width - 20 || y < 20 || y > height - 20)
+    // On a statewide map a single road is a few pixels long, so zoom to it rather than refit.
+    if (large && gl.current && (outside || gl.current.getZoom() < 9))
+      gl.current.fitBounds(
+        [
+          [Math.min(pts[0].lon, pts[1].lon), Math.min(pts[0].lat, pts[1].lat)],
+          [Math.max(pts[0].lon, pts[1].lon), Math.max(pts[0].lat, pts[1].lat)],
+        ],
+        { padding: 80, maxZoom: 11, duration: 400 },
+      )
+    else if (outside) fit()
   }, [selected])
   function magnify(f: number) {
     if (gl.current) gl.current.zoomTo(gl.current.getZoom() + f, { duration: 220 })
@@ -462,7 +582,8 @@ export function Network({
         }}
         onPointerUp={() => (drag.current = [])}
         onClick={(e) => {
-          if ((e.target as HTMLElement).tagName === 'CANVAS' || e.target === element.current) {
+          // GPU mode handles its own clicks (see the map 'click' handler).
+          if (svg && ((e.target as HTMLElement).tagName === 'CANVAS' || e.target === element.current)) {
             pick('')
             select('')
             setMenu('')
@@ -470,7 +591,7 @@ export function Network({
         }}
       >
         <div className="map-gl" style={{ opacity: layers.Terrain ? 1 : 0 }} ref={element} />
-        {width > 0 && (
+        {width > 0 && svg && (
           <svg className="network" width={width} height={height}>
             {fallback && layers.Terrain && (
               <image href="/relief.webp" x={x1} y={y1} width={x2 - x1} height={y2 - y1} />
@@ -658,20 +779,54 @@ export function Network({
                   value={query}
                   onChange={(e) => search(e.target.value)}
                 />
-                {!matches.length && <p>No matching roads.</p>}
-                {matches.map((e) => (
+                <div className="road-filters">
+                  <div className="chips" role="group" aria-label="Road status">
+                    {(['all', 'blocked', 'open'] as const).map((k) => (
+                      <button
+                        key={k}
+                        className="small"
+                        aria-pressed={roadFilter.status === k}
+                        onClick={() => filter({ ...roadFilter, status: k })}
+                      >
+                        {k === 'all' ? 'All' : k === 'blocked' ? 'Blocked' : 'Open'}
+                      </button>
+                    ))}
+                  </div>
+                  {!!s.regions?.length && (
+                    <select
+                      aria-label="Region"
+                      value={roadFilter.region}
+                      onChange={(e) => filter({ ...roadFilter, region: e.target.value })}
+                    >
+                      <option value="">All regions</option>
+                      {s.regions.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                {!matches.total && <p>No matching roads.</p>}
+                {matches.items.map((e) => (
                   <button className="road-option" key={e.id} onClick={() => roadClick(e)}>
                     <i className={closed.has(e.id) ? 'blocked' : ''} />
                     {e.id} · {roadName(e)}
                   </button>
                 ))}
+                {matches.total > matches.items.length && (
+                  <p className="more">
+                    Showing {matches.items.length} of {fmt(matches.total)}. Search or filter to narrow
+                    the list.
+                  </p>
+                )}
               </>
             )}
           </div>
         )}
-        {hover && s.edges.some((e) => e.id === hover) && !road && !point && !menu && (
+        {hover && byId.has(hover) && !road && !point && !menu && (
           <div className="hover-label">
-            {hover} · {roadName(s.edges.find((e) => e.id === hover)!)}
+            {hover} · {roadName(byId.get(hover)!)}
           </div>
         )}
         {(road || point) && (
@@ -783,6 +938,12 @@ export function Network({
           <b className="connected" />
           Connected
         </span>
+        {large && !fallback && (
+          <span>
+            <b className="cluster" />
+            Group (red: some isolated)
+          </span>
+        )}
         <span>
           <Plus />
           Hospital

@@ -1,5 +1,5 @@
 export type Point = { lat: number; lon: number; name?: string }
-export type Place = Point & { id: string; node: string; name: string }
+export type Place = Point & { id: string; node: string; name: string; region?: string }
 export type Road = {
   id: string
   name?: string | null
@@ -12,7 +12,11 @@ export type Road = {
   clearance_hours?: number
   crews_required?: number
   last_bulletin_reason?: string
+  region?: string
 }
+// Optional grouping for state-scale scenarios (districts or sub-regions). Roads and places opt in
+// through their `region` field; scenarios without regions behave exactly as before.
+export type Region = { id: string; name: string; parent?: string }
 export type Storm = { end: string; mm: number; closed: string[]; hours: Record<string, number> }
 export type Scenario = {
   storm?: Storm
@@ -28,8 +32,12 @@ export type Scenario = {
   villages: (Place & { population: number })[]
   hospitals: Place[]
   supply: Place[]
-  meta?: { is_simulated?: boolean }
+  regions?: Region[]
+  meta?: { is_simulated?: boolean; synthetic?: boolean }
 }
+// Above this many roads the map draws with GPU layers and the browser planner uses its
+// fast heuristic instead of the exhaustive demo simulator.
+export const LARGE = 400
 export type Settings = { closed: string[]; crews: number; hours: number }
 export type Step = {
   step: number
@@ -110,13 +118,114 @@ export const defaults = (s: Scenario): Settings => ({
   crews: s.default_crews ?? 3,
   hours: s.default_shift_hours ?? 24,
 })
-export function randomRoads(s: Scenario) {
-  const ids = s.edges.map((e) => e.id)
+export function randomRoads(s: Scenario, count = 15, region = '') {
+  const ids = s.edges.filter((e) => !region || e.region === region).map((e) => e.id)
   for (let i = ids.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1))
     ;[ids[i], ids[j]] = [ids[j], ids[i]]
   }
-  return ids.slice(0, 15)
+  return ids.slice(0, count)
+}
+export const roadClasses = [
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+  'unclassified',
+  'residential',
+]
+export const classRank = (highway?: string) => {
+  const i = roadClasses.indexOf(highway || 'unclassified')
+  return i < 0 ? 9 : i
+}
+export type RoadFilter = {
+  query?: string
+  region?: string
+  status?: 'all' | 'blocked' | 'open'
+}
+// Search for the road list. Returns at most `limit` items so long lists stay responsive.
+export function filterRoads(s: Scenario, closed: Set<string>, f: RoadFilter, limit = 60) {
+  const q = (f.query ?? '').trim().toLowerCase()
+  const items: Road[] = []
+  let total = 0
+  for (const e of s.edges) {
+    if (f.region && e.region !== f.region) continue
+    if (f.status === 'blocked' && !closed.has(e.id)) continue
+    if (f.status === 'open' && closed.has(e.id)) continue
+    if (q && !(e.id + ' ' + roadName(e)).toLowerCase().includes(q)) continue
+    total++
+    if (items.length < limit) items.push(e)
+  }
+  return { items, total }
+}
+export type RegionStat = {
+  id: string
+  name: string
+  roads: number
+  blocked: number
+  villages: number
+  isolated: number
+  population: number
+  affected: number
+}
+// Per-region triage numbers, sorted by people cut off. Settlements without a region are skipped.
+export function regionStats(s: Scenario, closed: Set<string>, served: Set<string>): RegionStat[] {
+  if (!s.regions?.length) return []
+  const stats = new Map<string, RegionStat>(
+    s.regions.map((r) => [
+      r.id,
+      {
+        id: r.id,
+        name: r.name,
+        roads: 0,
+        blocked: 0,
+        villages: 0,
+        isolated: 0,
+        population: 0,
+        affected: 0,
+      },
+    ]),
+  )
+  for (const e of s.edges) {
+    const r = e.region && stats.get(e.region)
+    if (!r) continue
+    r.roads++
+    if (closed.has(e.id)) r.blocked++
+  }
+  for (const v of s.villages) {
+    const r = v.region && stats.get(v.region)
+    if (!r) continue
+    r.villages++
+    r.population += v.population
+    if (!served.has(v.node)) {
+      r.isolated++
+      r.affected += v.population
+    }
+  }
+  return [...stats.values()].sort(
+    (a, b) => b.affected - a.affected || b.blocked - a.blocked || a.name.localeCompare(b.name),
+  )
+}
+export type Bounds = [number, number, number, number]
+export function bboxOf(points: Point[]): Bounds | undefined {
+  if (!points.length) return
+  let [l, b, r, t] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const p of points) {
+    l = Math.min(l, p.lon)
+    r = Math.max(r, p.lon)
+    b = Math.min(b, p.lat)
+    t = Math.max(t, p.lat)
+  }
+  return [l, b, r, t]
+}
+export function regionBounds(s: Scenario, region: string) {
+  return bboxOf(
+    s.edges
+      .filter((e) => e.region === region)
+      .flatMap((e) => [s.nodes[e.u], s.nodes[e.v]])
+      .filter(Boolean),
+  )
 }
 // A connected component needs both services. Match backend.handlers.plan.
 export function access(s: Scenario, closed: Set<string>) {

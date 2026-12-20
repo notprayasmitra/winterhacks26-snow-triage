@@ -26,12 +26,18 @@ function localHandlers(): Plugin {
         let body = ''
         for await (const chunk of req) {
           body += chunk
-          if (body.length > 65536) return send(413, '{}')
+          // Statewide plans send thousands of closed road IDs and clearance times.
+          if (body.length > 4_000_000) return send(413, '{}')
         }
         const proc = execFile(
           process.env.PYTHON || 'python',
           ['-B', 'web/local_api.py', key],
-          { cwd: root, timeout: 10000, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } },
+          {
+            cwd: root,
+            timeout: 60000,
+            maxBuffer: 64 * 1024 * 1024,
+            env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+          },
           (error, out, stderr) => {
             if (error) {
               server.config.logger.warn(stderr || error.message)
