@@ -5,6 +5,13 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Fixed (Frontend QA and playback)
+- Kept recovery cards and map playback metrics stable as counts change. Adjusted phone layouts, chart controls, storm dates and hover details.
+- Opening Storm map keeps custom closures and crew settings. Saved results require an exact match on the network, storm, road IDs, shift and shared crew count. Added an explicit precomputed shortcut and skipped the unused demo plan at startup.
+- District splits preserve the available crew count and respect the API limits. CSV reports include district allocations. Random closures are capped at the roads in the chosen district.
+- Removed the inline Amazon Location key from both build configurations. Set `VITE_MAP_API_KEY` in GitHub Actions secrets or the Amplify build environment. Without it, the app uses its built-in basemap.
+- Added regression tests in `web/tests/recovery.test.ts` and a release checklist in `web/README.md`.
+
 ### Changed (Road closures panel was confusing)
 - The "Roads 150" box looked like the current closure count when a storm had closed 1,178 roads. The panel now puts the real count right under the storm menu ("1,178 of 4,585 roads blocked by this storm") and groups the random tool under "Or replace them with random closures (what-if)", with the box renamed **Close** and the button renamed "Close 150 random roads".
 

@@ -58,12 +58,15 @@ function rows({ s, c, plan }: Report) {
     .map((label, i) => [label, values[0][i], values[1][i]])
     .filter(([, a, b]) => a !== '' || b !== '')
 }
-export function download(report: Report) {
+export function reportCsv(report: Report) {
   const { plan, s, c } = report
   const data = [
     ['Snow Triage', s.name, 'Simulated recovery for review', plan.meta?.engine ?? 'API'],
     ['Simulation', runSummary(s, c, plan)],
     ['Crews', c.crews, 'Shift hours', c.hours],
+    ...Object.entries(c.byRegion ?? {}).map(([id, crews]) => [
+      'District crews', s.regions?.find((r) => r.id === id)?.name ?? id, crews,
+    ]),
     ['Blocked road IDs', ...c.closed],
     ...((s.storm ?? s.meta?.default_storm)
       ? [
@@ -124,6 +127,11 @@ export function download(report: Report) {
         .join(','),
     )
     .join('\r\n')
+  return text
+}
+export function download(report: Report) {
+  const { s } = report
+  const text = reportCsv(report)
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8;' }))
   a.download = 'snow-triage-' + s.scenario_id + '.csv'

@@ -23,7 +23,6 @@ p {
   margin: 0;
 }
 body {
-  min-width: 320px;
   background: radial-gradient(#3835261a 0.8px, transparent 0.9px) 0 0/13px 13px;
 }
 button,
@@ -2903,6 +2902,30 @@ dialog:has(.scenario-dialog) {
   padding: 10px 21px;
   gap: 10px;
 }
+.analytics-chart-panel .chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 100%;
+}
+.analytics-chart-panel .chips button {
+  white-space: normal;
+  padding: 5px 8px;
+}
+@media (max-width: 680px) {
+  .analytics-chart-panel .panel-head {
+    padding-inline: 10px;
+  }
+  .analytics-chart-panel .chips {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analytics-chart-panel .chips button:nth-child(3) {
+    border-left: 0;
+  }
+  .analytics-chart-panel .chips button:nth-child(n+3) {
+    border-top: var(--line);
+  }
+}
 .bar-chart-wrap {
   padding: 18px 24px 12px;
   border-bottom: var(--line);
@@ -3001,7 +3024,14 @@ dialog:has(.scenario-dialog) {
   font-size: 10px;
   color: #59564b;
 }
+.bar-summaries {
+  display: grid;
+}
+.bar-hover-summary[aria-hidden='true'] {
+  visibility: hidden;
+}
 .bar-hover-summary {
+  grid-area: 1 / 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -3048,11 +3078,149 @@ dialog:has(.scenario-dialog) {
   }
 }
 @media (max-width: 640px) {
+  .bar-chart-wrap {
+    padding-inline: 10px;
+  }
   .bar-chart-grid {
-    margin-left: 44px;
+    margin-left: 58px;
     margin-bottom: 58px;
+  }
+  .bar-groups {
+    gap: 3px;
+  }
+  .bar-group {
+    padding-inline: 2px;
+  }
+  .bar-pair {
+    gap: 2px;
+  }
+  .bar-label {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
   }
   .bar-label b {
     font-size: 10px;
+  }
+  .bar-label small {
+    display: none;
+  }
+  .bar-grid-line span {
+    font-size: 9px;
+  }
+}
+
+
+/* Keep the map stationary during playback. Card sizes depend on the viewport,
+   and the number scale uses the final total, never the current timeline value. */
+:is(.view-plan, .view-dashboard, .view-analytics) .cards .stat {
+  height: clamp(86px, 5.5vw, 98px);
+  min-height: 0;
+  padding-block: 8px;
+}
+.cards .stat > div {
+  min-width: 0;
+}
+.cards .stat small {
+  white-space: normal;
+  line-height: 1.15;
+}
+.cards .stat strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: min(clamp(26px, 2.4vw, 38px), 16cqw);
+  line-height: 1.1;
+  margin-top: 5px;
+}
+.cards .stat strong.with-total,
+.cards .stat strong:is([data-digits="8"], [data-digits="9"]),
+.view-analytics .cards .stat strong {
+  font-size: min(clamp(24px, 2.35vw, 38px), 13cqw);
+}
+.cards .stat strong.with-total:is([data-digits="7"], [data-digits="8"], [data-digits="9"]) {
+  font-size: min(36px, 10cqw);
+}
+.cards .stat strong[data-digits="10"] {
+  font-size: min(30px, 10cqw);
+}
+@container (min-width: 165px) and (max-width: 230px) {
+  .cards .stat-icon {
+    width: 31px;
+    align-self: flex-end;
+    margin-right: 0;
+  }
+  .cards .stat small {
+    font-size: 10px;
+  }
+}
+@container (max-width: 164px) {
+  .cards .stat-icon {
+    display: none;
+  }
+  .cards .stat strong.with-total {
+    font-size: 18cqw;
+  }
+  .cards .stat strong.with-total:is([data-digits="7"], [data-digits="8"], [data-digits="9"]) {
+    font-size: 12.5cqw;
+  }
+  .cards .stat small {
+    font-size: clamp(9px, 6.4cqw, 11px);
+  }
+}
+@media (max-width: 380px) {
+  .cards .stat {
+    padding-inline: 7px;
+  }
+}
+.control-body {
+  container-type: inline-size;
+}
+.control-body .preset-shortcut {
+  margin: 10px auto 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.closures .row button {
+  padding-inline: 7px;
+  white-space: normal;
+  line-height: 1.2;
+  gap: 5px;
+}
+@container (max-width: 275px) {
+  .closures .row:not(.scope) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .crew-mode-row {
+    flex-wrap: wrap;
+  }
+}
+.sidebar-kpis > div {
+  min-width: 0;
+  container-type: inline-size;
+}
+.sidebar-kpis strong {
+  font-size: min(17px, 11.5cqw);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sidebar-kpis em {
+  font-size: 0.6em;
+}
+.sidebar-scrub-row .clock {
+  min-width: 10ch;
+  text-align: right;
+}
+@media (max-width: 350px) {
+  .header-inner,
+  .wrap {
+    width: calc(100% - 20px);
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .utilities {
+    gap: 4px;
   }
 }

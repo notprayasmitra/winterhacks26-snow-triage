@@ -55,8 +55,12 @@ function detailed(url?: string) {
 const DETAIL =
   /^(road_(?!label_service|service|path|oneway)|rail_road|water_waterway|water_label|landuse_(?!public-complex$)|shield_|place_label|poi_|airport_label|nationalpark_label)/
 const EARLIER = 4
-const configuredStyle: string | undefined = import.meta.env.VITE_MAP_STYLE_URL
-const mapKey = import.meta.env.VITE_MAP_API_KEY
+const mapKey = import.meta.env.VITE_MAP_API_KEY?.trim()
+const styleSetting: string | undefined = import.meta.env.VITE_MAP_STYLE_URL
+const configuredStyle =
+  !mapKey && /^https:\/\/maps\.geo\.[\w-]+\.amazonaws\.com\//.test(styleSetting ?? '')
+    ? undefined
+    : styleSetting
 
 const west = 75.9375,
   east = 78.3984375,

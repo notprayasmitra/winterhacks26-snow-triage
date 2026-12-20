@@ -1,5 +1,5 @@
 import { MapPinned, ScanSearch } from 'lucide-react'
-import { fmt, type RegionStat } from './model'
+import { fmt, MAX_CREWS, MAX_DISTRICT_CREWS, type RegionStat } from './model'
 
 // District triage table for state-scale scenarios: where are the most people cut off right now?
 export function Regions({
@@ -18,6 +18,7 @@ export function Regions({
 }) {
   const top = Math.max(1, ...stats.map((r) => r.affected))
   const hit = stats.filter((r) => r.affected || r.blocked).length
+  const total = Object.values(crews ?? {}).reduce((sum, count) => sum + count, 0)
   return (
     <section className="panel regions" aria-label="Regions">
       <div className="panel-head">
@@ -65,11 +66,11 @@ export function Regions({
                         className="crew-input"
                         aria-label={'Crews in ' + r.name}
                         type="number"
-                        min={0}
-                        max={200}
+                        min={total === crews[r.id] ? 1 : 0}
+                        max={Math.min(MAX_DISTRICT_CREWS, MAX_CREWS - total + (crews[r.id] ?? 0))}
                         value={crews[r.id] ?? 0}
                         onChange={(e) =>
-                          setCrews(r.id, Math.max(0, Math.min(200, Math.round(+e.target.value) || 0)))
+                          setCrews(r.id, Math.round(+e.target.value) || 0)
                         }
                       />
                     ) : (
