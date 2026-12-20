@@ -17,6 +17,13 @@ export function engineLabel(plan?: Plan) {
   return plan.meta?.precomputed ? name + ' (precomputed)' : name
 }
 
+// Show the fallback banner only when a simulation ran and actually used the browser heuristic/demo.
+export function fallbackPlanWarning(plan?: Plan, apiError = ''): string {
+  const engine = plan?.meta?.engine
+  if (!apiError || (engine !== 'browser_fast' && engine !== 'browser_demo')) return ''
+  return `The API could not plan this network (${apiError}). Showing the browser heuristic instead, not the Python optimizer.`
+}
+
 const sameSet = (a: string[], b: string[]) => {
   if (a.length !== b.length) return false
   const set = new Set(a)

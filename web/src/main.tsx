@@ -54,7 +54,7 @@ import {
 import { demo, simulateDemo } from './demo'
 import { fastPlan } from './fastplan'
 import { BUNDLED, DISTRICTS_ID, STATEWIDE_ID, loadBundled, loadPlans, loadStorms, type SavedPlan } from './statewide'
-import { RunContext, closureSource } from './RunContext'
+import { fallbackPlanWarning, RunContext, closureSource } from './RunContext'
 import { MapPage } from './MapPage'
 import { AnalyticsPage } from './AnalyticsPage'
 import { Regions } from './Regions'
@@ -346,7 +346,7 @@ function App() {
     seek(0)
     try {
       let p: Plan,
-        note = ''
+        fallbackError = ''
       if (remote) {
         try {
           p = await api.plan(next, config)
@@ -354,10 +354,7 @@ function App() {
           // A deployment without the bundled network file cannot plan it. Plan in the browser instead.
           if (!BUNDLED.has(next.scenario_id)) throw e
           p = offlinePlan(next, config)
-          note =
-            'The API could not plan this network (' +
-            (e as Error).message +
-            '). Showing the browser heuristic instead, not the Python optimizer.'
+          fallbackError = (e as Error).message
         }
       } else p = offlinePlan(next, config)
       result(p)
@@ -366,6 +363,7 @@ function App() {
         show('plan')
         window.scrollTo({ top: 0, behavior: 'instant' })
       }
+      const note = fallbackPlanWarning(p, fallbackError)
       if (p.meta?.engine === 'builtin_fallback_simulator')
         warn(
           'The backend is using its fallback simulator. Check the optimizer layer before presenting results.',
@@ -457,10 +455,6 @@ function App() {
     addEventListener('popstate', sync)
     return () => removeEventListener('popstate', sync)
   }, [])
-  // /plan needs a plan. If there is none and nothing is running, fall back to the dashboard.
-  useEffect(() => {
-    if (view === 'plan' && !plan && booted && !busy) show('dashboard', true)
-  }, [view, plan, booted, busy])
   // The storm behind the current closures: an explicit replay, or the scenario's default storm.
   const activeStorm = s.storm?.end ?? s.meta?.default_storm?.end ?? ''
   // On /map, preload the active storm's precomputed plan (paused at 0 h) when no plan is open yet.
@@ -540,6 +534,7 @@ function App() {
   }
   const review = () => {
     seek(0)
+    if (!plan) warn('')
     show('plan')
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
@@ -608,7 +603,7 @@ function App() {
               href={PATHS.plan + location.search}
               aria-current={view === 'plan' ? 'page' : undefined}
               aria-disabled={busy}
-              onClick={(e) => go(e, () => (plan ? review() : void run()))}
+              onClick={(e) => go(e, review)}
             >
               <Route />
               Recovery plan
@@ -673,7 +668,7 @@ function App() {
         className={
           view === 'map'
             ? 'view-map'
-            : 'wrap ' + (preview ? 'view-plan' : view === 'analytics' ? 'view-analytics' : 'view-dashboard')
+            : 'wrap ' + (view === 'plan' ? 'view-plan' : view === 'analytics' ? 'view-analytics' : 'view-dashboard')
         }
       >
         {docs ? (
@@ -762,15 +757,17 @@ function App() {
             )}
             <div className="intro">
               <div className="title">
-                <h1>{preview ? 'Recovery plan' : 'Recovery dashboard'}</h1>
-                {preview ? (
+                <h1>{view === 'plan' ? 'Recovery plan' : 'Recovery dashboard'}</h1>
+                {view === 'plan' ? (
                   <p className="lede">
                     <button className="plain" onClick={dashboard}>
                       <ArrowLeft />
                       Edit scenario
                     </button>
                     <small>
-                      {c.crews} crews · {c.hours}h shift · Simulated, for review
+                      {plan
+                        ? `${c.crews} crews · ${c.hours}h shift · Simulated, for review`
+                        : `${c.crews} crews · ${c.hours}h shift · Not planned yet`}
                     </small>
                   </p>
                 ) : (
@@ -833,35 +830,57 @@ function App() {
                     : 'Showing scenario'
               }
             />
-            <div className="cards">
-              {cards.map(([label, value, total], i) => {
-                const Icon = (preview ? planIcons : statIcons)[i]
-                return (
-                  <div className="stat panel" key={label}>
-                    <div>
-                      <small>{label}</small>
-                      <strong
-                        style={
-                          value.length > 6
-                            ? {
-                                fontSize:
-                                  'min(clamp(30px, 3.22vw, 54px), ' + 103 / value.length + 'cqw)',
-                              }
-                            : undefined
-                        }
-                      >
-                        {value}
-                        {total && <em> / {total}</em>}
-                      </strong>
-                    </div>
-                    <span className="stat-icon" aria-hidden="true">
-                      <Icon />
+            {view === 'plan' && !report ? (
+              <section className="panel empty">
+                {busy ? (
+                  <span>
+                    <LoaderCircle className="spin" /> Calculating both plans…{' '}
+                    {elapsed ? elapsed + ' s' : ''}
+                  </span>
+                ) : (
+                  <>
+                    <span>
+                      No simulation has been run yet for these settings. Run optimization to compare
+                      Highway first with Optimized.
                     </span>
-                  </div>
-                )
-              })}
-            </div>
-            <div className="workspace" inert={busy}>
+                    <button className="primary yellow" onClick={() => void run()}>
+                      <Play fill="currentColor" />
+                      Run optimization
+                    </button>
+                  </>
+                )}
+              </section>
+            ) : (
+              <>
+                <div className="cards">
+                  {cards.map(([label, value, total], i) => {
+                    const Icon = (preview ? planIcons : statIcons)[i]
+                    return (
+                      <div className="stat panel" key={label}>
+                        <div>
+                          <small>{label}</small>
+                          <strong
+                            style={
+                              value.length > 6
+                                ? {
+                                    fontSize:
+                                      'min(clamp(30px, 3.22vw, 54px), ' + 103 / value.length + 'cqw)',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {value}
+                            {total && <em> / {total}</em>}
+                          </strong>
+                        </div>
+                        <span className="stat-icon" aria-hidden="true">
+                          <Icon />
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+                <div className="workspace" inert={busy}>
               <MapView
                 key={s.scenario_id + (s.storm?.end ?? '') + view}
                 schedule={selectedResult}
@@ -1082,6 +1101,8 @@ function App() {
                   </section>
                 )}
                 {!bundled && <Snowfall />}
+              </>
+            )}
               </>
             )}
             <footer>

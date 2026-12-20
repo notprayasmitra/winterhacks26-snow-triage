@@ -5,6 +5,9 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Fixed (Recovery plan navigation & fallback alert)
+- `web/src/main.tsx` and `web/src/RunContext.tsx` (`fallbackPlanWarning`): navigating straight to `/plan` (via URL or clicking **Recovery plan** in the sidebar without running a simulation first) no longer auto-triggers an optimization run or bounces back to `/`. Instead `/plan` renders a clean empty state prompting **Run optimization** or **Edit scenario**. The `"The API could not plan this network (...). Showing the browser heuristic instead, not the Python optimizer."` banner now appears only when an optimization run actually fails over to the browser fallback (`browser_fast` or `browser_demo`). Covered by a unit test in `web/tests/statewide.test.ts`.
+
 ### Changed (Road closures panel was confusing)
 - The "Roads 150" box looked like the current closure count when a storm had closed 1,178 roads. The panel now puts the real count right under the storm menu ("1,178 of 4,585 roads blocked by this storm") and groups the random tool under "Or replace them with random closures (what-if)", with the box renamed **Close** and the button renamed "Close 150 random roads".
 
