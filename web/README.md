@@ -14,9 +14,8 @@ Open the URL printed by Vite. Select a road on the map or find it under **Roads*
 
 - **Local backend** is the default in development. A Vite-only adapter invokes the actual `backend.handlers.scenarios` and `backend.handlers.plan` handlers on demand. It runs without DynamoDB or Bedrock. The plan handler calls `optimizer.run_plan`. The dashboard warns if the backend uses its fallback instead. Open the mode label to see the active engine and assumptions.
 - **API mode** uses the deployed backend. Set `VITE_API_BASE_URL` in `web/.env.local` or the build environment to the SAM stack's **ApiBaseUrl**, including its stage. The team's `VITE_API_URL` is also supported in the repo root or web environment. Restart Vite or rebuild after changing configuration. For the team's Docker test stack, run `bash scripts/local_stack.sh up` from the root and set `VITE_API_BASE_URL=http://127.0.0.1:3100`. This uses DynamoDB Local and the SAM optimizer layer. The script requires a Linux-compatible shell with Docker, uv, Python 3.12 and the SAM CLI. For plain `sam local start-api`, the default port is 3000. Vite variables are public. Keep AWS credentials server-side.
-- **Demo mode** is the static build default without an endpoint. It also takes over if the initial scenarios request fails. It runs the offline TypeScript planner against a snapshot of the built-in scenario. Changes stay in memory until reload. Demo bulletin matching accepts one explicit road ID and status per line, e.g. `R8 blocked for 4 hours`. This fallback implements the earlier simulator and may give different results from the Python optimizer. Use the connected backend for evaluations.
-- **Local bulletins** in development and on the port 3100 test stack accept explicit road IDs. The edits stay in the tab and the Python optimizer uses the new closure IDs and times on the next request. Reload the scenario to discard edits.
-- **Bulletins in API mode** submit text to Bedrock. The handler archives text and updates the shared scenario immediately. Use a test scenario for demonstrations. A new plan is requested only when the operator runs optimization. Local road edits are replaced by the returned closure set.
+- **Demo mode** uses the browser planner when the API is unavailable. Large networks use a heuristic, and the Manali demo uses the small-network simulator. Each result identifies its planner. Precomputed plans remain available for the six bundled district storms.
+- The bulletin API is available separately. The dashboard has no bulletin submission screen. A successful live submission can update the shared scenario.
 
 | Endpoint | Frontend contract |
 | --- | --- |
@@ -30,7 +29,7 @@ The population chart counts newly restored access to **both** a hospital and a s
 
 Choose a date under **Scenario → Historical storms**. These 12 presets use the same 72-hour ERA5-Land catalogue, seeds and clearance model as `simulation.compare`. Only the snowfall comes from reanalysis. Closures, durations and populations are simulated. Rebuild the dashboard inputs after updating the model or CSVs with `python web/export_storms.py` from the repo root. No optimizer results are stored in the presets.
 
-The API applies `clearance_hours_by_road` for one plan and echoes it in `meta`. This keeps storm durations independent of the saved scenario. Deploy the updated plan handler alongside the frontend. An older endpoint will still run ordinary scenarios, but the dashboard rejects storm comparisons if the hours were ignored. Bulletin submission is disabled during a storm replay.
+The API applies `clearance_hours_by_road` for one plan and echoes it in `meta`. This keeps storm durations independent of the saved scenario. Deploy the updated plan handler alongside the frontend. An older endpoint will still run ordinary scenarios, but the dashboard rejects storm comparisons if the hours were ignored. An edited storm is marked **Custom closures** in the district selector.
 
 ## Real district network (landing scenario)
 
@@ -78,8 +77,22 @@ Tests invoke the Python handlers with AWS storage disabled and Bedrock extractio
 | --- | --- |
 | `/` | Dashboard: current closures, scenario controls, regions, plan preview |
 | `/plan` | Recovery plan: clearance timeline, comparison and metrics |
+| `/map` | Storm map and playback of saved plans |
+| `/analytics` | Storm benchmarks and current scenario breakdown |
 | `/docs` | Docs: what the project does and how to use it |
 
-These are client-side routes (History API, no router dependency). Back/Forward, reload and the query string (for example `?demo`) all work. The scenario, settings and plan live in memory, so they carry across pages but reset on a full reload; `/plan` re-runs the plan after a reload. A static host must serve `index.html` for these paths. Vite dev and `npm run preview` already do. On Amplify, add a rewrite rule (Hosting, Rewrites and redirects): source `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|geojson)$)([^.]+$)/>`, target `/index.html`, type `200 (Rewrite)`.
+These are client-side routes (History API, no router dependency). Back/Forward, reload and the query string (for example `?demo`) all work. The scenario, settings and plan live in memory, so they carry across pages but reset on a full reload. A direct visit to `/plan` returns to the dashboard when there is no current plan. A static host must serve `index.html` for these paths. Vite dev and `npm run preview` already do. On Amplify, add a rewrite rule (Hosting, Rewrites and redirects): source `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|geojson)$)([^.]+$)/>`, target `/index.html`, type `200 (Rewrite)`.
 
 For Amplify, build from a full repository checkout with `cd web && npm ci && npm run build`. Publish `web/dist` and set the API environment variable before building. The Python adapter is limited to the Vite development server.
+
+### Deployment and release checks
+
+The GitHub Actions workflow publishes `main` to Amplify. Set `VITE_MAP_API_KEY` as a GitHub Actions repository secret. If Amplify builds from source independently, configure it in the Amplify build environment too. A missing key uses the built-in basemap. The public Amazon Location key is included in the client bundle, so limit it to the intended sites and map actions. Local `web/.env.local` stays outside Git.
+
+Before publishing, run `npm test`, `npm run build` and `npm run preview` in `web`. Repeat these checks on the public URL after deployment.
+
+1. Open the default 2 February 2024 scenario. Expect 1,178 closed roads out of 4,585, 20 crews and a 72-hour shift. **Run optimization** should report the Python optimizer. **View precomputed plan** opens the matching saved run immediately.
+2. Play, pause, restart and jump between the first, half and full access milestones. Check that the cards and map stay in place at phone and desktop widths. The saved optimized plan restores access for 1,035,334 people by 62.6 hours.
+3. Select 150 random closures and **By district**. Check that the four crew counts add to the total. Visit Storm map and return to Dashboard. The edited roads and crews should persist. Explicitly selecting a different saved storm replaces the current settings.
+4. Test one crew, a one-hour shift, clearing all roads, a district with zero crews and a 500-crew total. Inspect both strategies and the exported CSV, including each district's allocation.
+5. Check village search, map layers, fullscreen exit, all four Analytics metrics and the 12-district preview. Verify narrow charts and tables remain usable. With the API unavailable, look for the browser fallback label.

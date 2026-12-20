@@ -57,6 +57,52 @@ export const LARGE = 400
 // byRegion: crews per district (district crew pools). When set, crews = its sum and crews stay in their
 // own district. Absent: one shared pool.
 export type Settings = { closed: string[]; crews: number; hours: number; byRegion?: Record<string, number> }
+
+export const MAX_CREWS = 500
+export const MAX_DISTRICT_CREWS = 200
+
+// Assign whole crews, giving each affected district one if possible. Then fill the
+// largest shortfall against each district's share. Never round the totals independently.
+export function splitCrews(s: Scenario, closed: string[], total: number) {
+  const ids = (s.regions ?? []).map((r) => r.id)
+  const counts = new Map(ids.map((id) => [id, 0]))
+  const blocked = new Set(closed)
+  for (const e of s.edges) {
+    if (e.region && counts.has(e.region) && blocked.has(e.id))
+      counts.set(e.region, counts.get(e.region)! + 1)
+  }
+  const sum = [...counts.values()].reduce((a, b) => a + b, 0)
+  const ranked = ids.sort((a, b) => counts.get(b)! - counts.get(a)!)
+  const out: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]))
+  let remaining = total
+  for (const id of ranked) {
+    if (!remaining || !counts.get(id)) break
+    out[id]++
+    remaining--
+  }
+  while (remaining > 0) {
+    let best: string | undefined
+    let largest = -Infinity
+    for (const id of ranked) {
+      if (out[id] >= MAX_DISTRICT_CREWS) continue
+      const deficit = total * counts.get(id)! - out[id] * (sum || 1)
+      if (deficit > largest) {
+        best = id
+        largest = deficit
+      }
+    }
+    if (best === undefined) throw new Error('Too many crews for the available districts.')
+    out[best]++
+    remaining--
+  }
+  return out
+}
+
+export function sameRoads(a: string[], b: string[]) {
+  if (a.length !== b.length) return false
+  const ids = new Set(a)
+  return b.every((id) => ids.delete(id))
+}
 export type Step = {
   step: number
   road_id: string
