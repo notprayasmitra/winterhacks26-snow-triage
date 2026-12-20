@@ -11,7 +11,7 @@ import {
   type Storm,
 } from "../src/model";
 import { fastPlan, reconnectHours } from "../src/fastplan";
-import { closureSource, engineLabel, runSummary } from "../src/RunContext";
+import { closureSource, engineLabel, fallbackPlanWarning, runSummary } from "../src/RunContext";
 import type { SavedPlan } from "../src/statewide";
 
 // The committed statewide scenario built by network/from_extract.py from OpenStreetMap.
@@ -132,5 +132,20 @@ describe("district OSM scenario", () => {
     expect(summary).toContain("20 crews");
     expect(summary).toContain("72 h shift");
     expect(summary).toContain("Python optimizer (precomputed)");
+  });
+  it("shows the browser fallback warning only when an optimization run used the browser fallback", () => {
+    const c0 = defaults(d);
+    const saved = JSON.parse(
+      gunzipSync(readFileSync("../data/scenarios/hp_districts_plans.json.gz")).toString(),
+    ) as SavedPlan[];
+    const fallback = fastPlan(d, c0);
+    // No simulation run yet or Python optimizer succeeded -> never show fallback alert.
+    expect(fallbackPlanWarning(undefined, "Cannot reach the recovery API.")).toBe("");
+    expect(fallbackPlanWarning(saved[0].plan, "Cannot reach the recovery API.")).toBe("");
+    expect(fallbackPlanWarning(fallback, "")).toBe("");
+    // Only show when a run fell back after an API failure and produced a browser_* plan.
+    expect(fallbackPlanWarning(fallback, "Cannot reach the recovery API.")).toContain(
+      "Showing the browser heuristic instead, not the Python optimizer.",
+    );
   });
 });

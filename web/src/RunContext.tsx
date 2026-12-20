@@ -17,6 +17,13 @@ export function engineLabel(plan?: Plan) {
   return plan.meta?.precomputed ? name + ' (precomputed)' : name
 }
 
+// Show the fallback banner only when a simulation ran and actually used the browser heuristic/demo.
+export function fallbackPlanWarning(plan?: Plan, apiError = ''): string {
+  const engine = plan?.meta?.engine
+  if (!apiError || (engine !== 'browser_fast' && engine !== 'browser_demo')) return ''
+  return `The API could not plan this network (${apiError}). Showing the browser heuristic instead, not the Python optimizer.`
+}
+
 // "Storm 2 Feb 2024 · 31.9 mm", or how the closures differ from the storm they started from.
 export function closureSource(s: Scenario, c: Settings) {
   const storm = s.storm ?? s.meta?.default_storm
