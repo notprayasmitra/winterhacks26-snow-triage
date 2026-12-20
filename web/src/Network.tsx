@@ -1064,6 +1064,12 @@ export function Network({
           <Box />
           Supply centre
         </span>
+        {large && !fallback && !!s.regions?.length && (
+          <span>
+            <i className="district" />
+            District border
+          </span>
+        )}
       </div>
     </section>
   )

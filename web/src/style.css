@@ -1635,7 +1635,7 @@ summary {
   }
 }
 
-/* State-scale additions: road filters, region table, paged lists, synthetic labelling. */
+/* State-scale additions: road filters, region table, paged lists. */
 select {
   font: inherit;
   font-size: 13px;
@@ -1709,12 +1709,6 @@ button.more {
 }
 .closures .hint {
   margin: 0;
-}
-.storm-caption.synthetic b {
-  background: #ffab96;
-}
-.scenario-option.synthetic {
-  background: #f1ece0;
 }
 .dialog-body code {
   font: 600 13px var(--mono);
@@ -2419,9 +2413,6 @@ dialog:has(.scenario-dialog) {
 .scenario-dialog .scenario-option[aria-pressed='true'] {
   background: #ffecb3;
 }
-.scenario-dialog .scenario-option.synthetic {
-  background: #f1efe7;
-}
 .scenario-dialog .tag {
   font: 600 11px var(--mono);
   font-style: normal;
@@ -2547,4 +2538,9 @@ dialog:has(.scenario-dialog) {
   margin: 0;
   width: 20px;
   height: 20px;
+}
+.legend i.district {
+  height: 0;
+  border-top: 2px dashed #3d3a30;
+  background: none;
 }

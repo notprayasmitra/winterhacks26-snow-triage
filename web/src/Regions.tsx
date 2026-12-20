@@ -5,13 +5,11 @@ import { fmt, type RegionStat } from './model'
 export function Regions({
   stats,
   focus,
-  synthetic,
   crews,
   setCrews,
 }: {
   stats: RegionStat[]
   focus: (id: string) => void
-  synthetic?: boolean
   // District crew pools: crews per region id, editable when setCrews is given.
   crews?: Record<string, number>
   setCrews?: (id: string, n: number) => void
@@ -88,7 +86,6 @@ export function Regions({
         <p>
           Sorted by people without access to both a hospital and a supply centre.
           {crews && ' Crews work only in their own district; a district with 0 crews has its roads deferred.'}
-          {synthetic && ' Synthetic data: district names are real, everything else is generated.'}
         </p>
       </div>
     </section>

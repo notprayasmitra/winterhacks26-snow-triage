@@ -231,8 +231,7 @@ export function Docs({ back }: { back: () => void }) {
           </dl>
           <p className="docs-note">
             Demo roads follow their real routes (OpenStreetMap). Place markers are approximate, so a
-            short straight link joins a marker that sits off the road. The stress test keeps straight
-            lines.
+            short straight link joins a marker that sits off the road.
           </p>
         </section>
 
@@ -301,8 +300,9 @@ export function Docs({ back }: { back: () => void }) {
                 demo.
               </li>
               <li>
-                <b>Synthetic:</b> the statewide stress-test network is entirely generated, apart from the
-                district names.
+                <b>Manali demo (fallback):</b> 22 hand-drawn roads with made-up villages. It is shown only
+                when the real network can't load, in offline Demo mode, and as the backend's built-in
+                default scenario.
               </li>
             </ul>
             <p>

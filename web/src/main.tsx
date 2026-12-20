@@ -51,7 +51,6 @@ import {
 } from './model'
 import { demo, simulateDemo } from './demo'
 import { fastPlan } from './fastplan'
-import { SYNTHETIC_ID, statewide } from './synthetic'
 import { BUNDLED, DISTRICTS_ID, STATEWIDE_ID, loadBundled, loadStorms } from './statewide'
 import { Regions } from './Regions'
 import { VillageSearch } from './VillageSearch'
@@ -188,9 +187,6 @@ const planIcons = [UsersRound, Timer, HardHat, Construction]
 // Browser planning: the exhaustive demo simulator for small graphs, a fast heuristic for large ones.
 const offlinePlan = (s: Scenario, c: Settings) =>
   s.edges.length > LARGE ? fastPlan(s, c) : simulateDemo(s, c)
-// ?stress=5000 opens the synthetic statewide network with that many settlements.
-const stressSize = Math.min(20000, Math.max(200, +(new URLSearchParams(location.search).get('stress') ?? 0) || 2500))
-const stressRequested = new URLSearchParams(location.search).has('stress')
 // The app lands on the real OSM district network (public/scenarios, built by network/from_extract).
 // ?statewide opens all 12 districts instead; ?demo keeps the 22-road Manali demo.
 const statewideRequested = new URLSearchParams(location.search).has('statewide')
@@ -210,8 +206,6 @@ function splitCrews(s: Scenario, closed: string[], total: number): Record<string
   }
   return out
 }
-let stressCache: Scenario | undefined
-const stress = () => (stressCache ??= statewide(stressSize))
 function App() {
   const [online, connect] = useState(!!api.base)
   const [list, setList] = useState<Scenario[]>([demo]),
@@ -266,7 +260,7 @@ function App() {
     setTime(h)
     select('')
   }
-  // Each view has its own URL. Keep the query string so `?stress=N` survives navigation.
+  // Each view has its own URL. Keep the query string so `?demo` and `?statewide` survive navigation.
   function show(next: View, replace = false) {
     if (fromPath(location.pathname) !== next)
       history[replace ? 'replaceState' : 'pushState'](null, '', PATHS[next] + location.search)
@@ -300,10 +294,9 @@ function App() {
     warn('')
     seek(0)
     try {
-      // Synthetic scenarios only exist in the browser, so they never go to the API.
       let p: Plan,
         note = ''
-      if (remote && !next.meta?.synthetic) {
+      if (remote) {
         try {
           p = await api.plan(next, config)
         } catch (e) {
@@ -373,7 +366,6 @@ function App() {
           true,
           false,
         )
-        if (stressRequested) await choose(stress(), true, false)
         if (data.warning)
           warn('The API is serving the built-in scenario. Saved scenarios are unavailable.')
         load(false)
@@ -384,7 +376,7 @@ function App() {
       }
     connect(false)
     setList([demo])
-    await choose(stressRequested ? stress() : demo, false, false)
+    await choose(demo, false, false)
     if (remote)
       warn(
         (api.local ? 'Local Python backend unavailable.' : 'API unavailable.') +
@@ -397,7 +389,7 @@ function App() {
     void boot(!!api.base)
   }, [])
   useEffect(() => {
-    if (booted && !demoRequested && !stressRequested) void openBundled(landingId, false)
+    if (booted && !demoRequested) void openBundled(landingId, false)
   }, [booted])
   // Back and Forward move between pages without reloading.
   useEffect(() => {
@@ -689,12 +681,6 @@ function App() {
                 )}
               </div>
             </div>
-            {s.meta?.synthetic && (
-              <div className="storm-caption synthetic">
-                <b>Synthetic statewide network</b> Generated roads, settlements, populations, closures and
-                clearance times for testing the dashboard at state scale. Not real data.
-              </div>
-            )}
             <div className="cards">
               {cards.map(([label, value, total], i) => {
                 const Icon = (preview ? planIcons : statIcons)[i]
@@ -902,7 +888,7 @@ function App() {
             {preview && report ? (
               <>
                 {regions.length > 0 && (
-                  <Regions stats={regions} focus={focusRegion} synthetic={s.meta?.synthetic} crews={c.byRegion} />
+                  <Regions stats={regions} focus={focusRegion} crews={c.byRegion} />
                 )}
                 <Comparison report={report} time={time} />
               </>
@@ -912,7 +898,6 @@ function App() {
                   <Regions
                     stats={regions}
                     focus={focusRegion}
-                    synthetic={s.meta?.synthetic}
                     crews={c.byRegion}
                     setCrews={setRegionCrews}
                   />
@@ -1024,7 +1009,16 @@ function App() {
               </section>
             )}
             <section>
-              <h3>Manali demo</h3>
+              <h3>
+                Manali demo <em className="tag">Fallback</em>
+              </h3>
+              <p className="hint">
+                22 hand-drawn roads around Manali with made-up villages and populations, not real data. It is kept
+                because the app falls back to it when the real road network can't load (slow or failed download,
+                or an old deployment without the file), it is the backend's built-in default for{' '}
+                <code>/scenarios</code> and <code>/plan</code>, and it works fully offline: the browser can try
+                every repair order of a graph this small, so it also checks the optimizer.
+              </p>
               {list.map((item) => (
                 <button
                   className="scenario-option"
@@ -1060,26 +1054,6 @@ function App() {
                   ))}
                 </div>
               )}
-            </section>
-            <section>
-              <h3>Scale testing</h3>
-              <button
-                className="scenario-option synthetic"
-                aria-pressed={s.scenario_id === SYNTHETIC_ID}
-                onClick={() => {
-                  open('')
-                  choose(stress())
-                }}
-              >
-                <span>
-                  Synthetic stress test
-                  <p>
-                    About {fmt(stressSize)} generated settlements. Everything but the district names is generated;
-                    planned in the browser. Use <code>?stress=8000</code> to change the size.
-                  </p>
-                </span>
-                {s.scenario_id === SYNTHETIC_ID && <Check />}
-              </button>
             </section>
           </div>
           <p>Selecting a scenario reloads its default settings and road closures.</p>

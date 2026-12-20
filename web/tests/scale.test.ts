@@ -1,28 +1,26 @@
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { describe, it, expect } from 'vitest'
-import { access, defaults, filterRoads, randomRoads, regionBounds, regionStats } from '../src/model'
-import { statewide } from '../src/synthetic'
+import { access, defaults, filterRoads, randomRoads, regionBounds, regionStats, type Scenario } from '../src/model'
 import { fastPlan } from '../src/fastplan'
 import { demo } from '../src/demo'
 
-const s = statewide(2500)
+// Large-network behaviour on the real 4-district OSM network (data/scenarios/hp_districts.json.gz).
+const s = JSON.parse(gunzipSync(readFileSync('../data/scenarios/hp_districts.json.gz')).toString()) as Scenario
 const c = defaults(s)
-describe('synthetic statewide scenario', () => {
-  it('is deterministic, flagged synthetic and covers all 12 districts', () => {
-    expect(statewide(2500)).toEqual(s)
-    expect(s.meta?.synthetic).toBe(true)
-    expect(s.regions).toHaveLength(12)
-    expect(s.edges.length).toBeGreaterThan(2500)
-    expect(c.closed.length).toBeGreaterThan(50)
-    const ids = new Set(s.edges.map((e) => e.id))
-    expect(ids.size).toBe(s.edges.length)
+describe('large network: regions and road lists', () => {
+  it('has unique road ids, valid endpoints and serves everyone with all roads open', () => {
+    expect(s.edges.length).toBeGreaterThan(4000)
+    expect(c.closed.length).toBeGreaterThan(500)
+    expect(new Set(s.edges.map((e) => e.id)).size).toBe(s.edges.length)
     for (const e of s.edges) expect(s.nodes[e.u] && s.nodes[e.v]).toBeTruthy()
-    // Every district has a hospital and a depot at its HQ, so with all roads open everyone is served.
     expect(access(s, new Set()).affected).toBe(0)
   })
-  it('splits state totals across regions', () => {
+  it('splits totals across districts', () => {
     const closed = new Set(c.closed)
     const state = access(s, closed)
     const stats = regionStats(s, closed, state.served)
+    expect(stats).toHaveLength(4)
     expect(stats.reduce((n, r) => n + r.affected, 0)).toBe(state.affected)
     expect(stats.reduce((n, r) => n + r.isolated, 0)).toBe(state.isolated.length)
     expect(stats.reduce((n, r) => n + r.blocked, 0)).toBe(closed.size)
@@ -37,12 +35,13 @@ describe('synthetic statewide scenario', () => {
     expect(all.items).toHaveLength(60)
     expect(all.total).toBe(s.edges.length)
     const blocked = filterRoads(s, closed, { status: 'blocked', region: 'lahaul_spiti' }, 10_000)
+    expect(blocked.items.length).toBeGreaterThan(0)
     expect(blocked.items.every((e) => closed.has(e.id) && e.region === 'lahaul_spiti')).toBe(true)
-    expect(randomRoads(s, 40, 'una').every((id) => s.edges.find((e) => e.id === id)?.region === 'una')).toBe(true)
+    expect(randomRoads(s, 40, 'kinnaur').every((id) => s.edges.find((e) => e.id === id)?.region === 'kinnaur')).toBe(true)
   })
 })
 describe('fast browser planner', () => {
-  it('plans a statewide closure set quickly and consistently', () => {
+  it('plans a real storm quickly and consistently', () => {
     const start = performance.now()
     const plan = fastPlan(s, c)
     expect(performance.now() - start).toBeLessThan(5000)
@@ -67,7 +66,7 @@ describe('fast browser planner', () => {
     expect(plan.optimized.metrics.access_auc_pct).toBeUndefined()
     expect(plan.meta?.engine).toBe('browser_fast')
   })
-  it('restores more people early than highway-first on the synthetic network', () => {
+  it('restores more people early than highway-first', () => {
     const plan = fastPlan(s, c)
     const at = (k: 'baseline' | 'optimized', h: number) =>
       plan[k].steps.filter((t) => t.end_hour <= h).reduce((n, t) => n + t.newly_connected_pop, 0)

@@ -47,7 +47,12 @@ The app opens on `hp_districts`: real OpenStreetMap roads for the districts list
 
 Scenarios may include `regions: [{id, name, parent?}]` and a `region` field on roads and places. Both are optional. With regions present, the dashboard shows a **Regions** table ranked by people cut off, region filters in **Roads**, and region-scoped random closures. Above 400 roads the map switches from the SVG overlay to MapLibre layers (`src/mapLayers.ts`). Roads are drawn by class, settlements cluster, and long plan lists render 50 rows at a time. Settlement labels use the MapLibre demo glyph server and only appear on the built-in basemaps.
 
-To try it without real data, open `/?stress` or choose **Scenario → Scale testing**. `/?stress=8000` sets the number of settlements (200–20,000). This network is **synthetic**: district names are real, and roads, settlements, populations, closures and clearance times are generated. It is planned in the browser by `src/fastplan.ts`, a greedy heuristic, not the Python optimizer, and is never sent to the API.
+`/?statewide` opens the all-12-district preview. When the Python optimizer is unreachable, large networks are planned in the browser by `src/fastplan.ts`, a greedy heuristic, not the Python optimizer. `tests/scale.test.ts` checks the region tables, paged road lists and the browser planner on the real 4-district network.
+
+**Manali demo (fallback).** `/?demo` opens the original 22 hand-drawn roads around Manali, which have made-up villages and populations. It stays in the app for three reasons:
+1. The app falls back to it when the real network file can't load (slow or failed download, or a deployment without the file).
+2. It is the backend's built-in default (`himachal_dec18`) for `/scenarios`, `/plan`, `simulation.compare` and the tests.
+3. It works fully offline. The graph is small enough for the browser to check every repair order exactly.
 
 ## Map and snowfall
 
@@ -75,6 +80,6 @@ Tests invoke the Python handlers with AWS storage disabled and Bedrock extractio
 | `/plan` | Recovery plan: clearance timeline, comparison and metrics |
 | `/docs` | Docs: what the project does and how to use it |
 
-These are client-side routes (History API, no router dependency). Back/Forward, reload and the query string (for example `?stress=2500`) all work. The scenario, settings and plan live in memory, so they carry across pages but reset on a full reload; `/plan` re-runs the plan after a reload. A static host must serve `index.html` for these paths. Vite dev and `npm run preview` already do. On Amplify, add a rewrite rule (Hosting, Rewrites and redirects): source `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|geojson)$)([^.]+$)/>`, target `/index.html`, type `200 (Rewrite)`.
+These are client-side routes (History API, no router dependency). Back/Forward, reload and the query string (for example `?demo`) all work. The scenario, settings and plan live in memory, so they carry across pages but reset on a full reload; `/plan` re-runs the plan after a reload. A static host must serve `index.html` for these paths. Vite dev and `npm run preview` already do. On Amplify, add a rewrite rule (Hosting, Rewrites and redirects): source `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|geojson)$)([^.]+$)/>`, target `/index.html`, type `200 (Rewrite)`.
 
 For Amplify, build from a full repository checkout with `cd web && npm ci && npm run build`. Publish `web/dist` and set the API environment variable before building. The Python adapter is limited to the Vite development server.

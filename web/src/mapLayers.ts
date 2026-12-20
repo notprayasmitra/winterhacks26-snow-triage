@@ -122,6 +122,7 @@ export function addNetworkLayers(m: MapGL, s: Scenario, served: Set<string>, lab
       const { image, pixelRatio } = icon([...list])
       m.addImage(name, image, { pixelRatio })
     }
+  addDistricts(m, s)
   m.addSource('roads', {
     type: 'geojson',
     data: {
@@ -292,6 +293,53 @@ export function addNetworkLayers(m: MapGL, s: Scenario, served: Set<string>, lab
       paint: { 'text-color': '#201e17', 'text-halo-color': '#fffcf0', 'text-halo-width': 2 },
     })
   }
+  addDistrictLabels(m, s, labels)
+}
+// District outlines (public/districts.json, from scripts/district_outlines.py) for scenarios with regions:
+// a light tint, a dashed border and a name label so it is clear which part of the map is which district.
+// Drawn beneath the roads; the label sits above them but yields to settlement markers.
+const DISTRICT_TINTS = ['#f3c86b', '#8fc8e8', '#b9a6e8', '#9ed6a8', '#f0a58c', '#d8c8a0']
+const inScenario = (s: Scenario) => ['in', ['get', 'name'], ['literal', (s.regions ?? []).map((r) => r.name)]] as const
+function addDistricts(m: MapGL, s: Scenario) {
+  const names = (s.regions ?? []).map((r) => r.name)
+  if (!names.length || m.getSource('districts')) return
+  const tint = ['match', ['get', 'name'], ...names.flatMap((n, i) => [n, DISTRICT_TINTS[i % DISTRICT_TINTS.length]]), '#ddd'] as const
+  m.addSource('districts', { type: 'geojson', data: new URL('/districts.json', location.href).href })
+  m.addLayer({
+    id: 'district-fill',
+    type: 'fill',
+    source: 'districts',
+    filter: ['all', ['==', ['geometry-type'], 'Polygon'], inScenario(s)] as never,
+    paint: { 'fill-color': tint as never, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.32, 10, 0.1] },
+  })
+  m.addLayer({
+    id: 'district-line',
+    type: 'line',
+    source: 'districts',
+    filter: ['all', ['==', ['geometry-type'], 'Polygon'], inScenario(s)] as never,
+    paint: { 'line-color': '#3d3a30', 'line-width': 1.4, 'line-dasharray': [3, 2], 'line-opacity': 0.75 },
+  })
+}
+// District names go on top of everything so settlement circles never hide them.
+function addDistrictLabels(m: MapGL, s: Scenario, builtinFonts: boolean) {
+  if (!s.regions?.length || !m.getSource('districts')) return
+  m.addLayer({
+    id: 'district-label',
+    type: 'symbol',
+    source: 'districts',
+    filter: ['all', ['has', 'label'], inScenario(s)] as never,
+    maxzoom: 10,
+    layout: {
+      'text-field': ['upcase', ['get', 'name']],
+      // The Amazon style serves its own glyphs; the built-in basemaps use the MapLibre demo glyphs.
+      'text-font': builtinFonts ? FONT : ['Amazon Ember Bold,Noto Sans Bold'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 6, 12, 9, 16],
+      'text-letter-spacing': 0.12,
+      'text-max-width': 8,
+      'text-allow-overlap': true,
+    },
+    paint: { 'text-color': '#2b2920', 'text-halo-color': '#fffcf0', 'text-halo-width': 2, 'text-opacity': 0.85 },
+  })
 }
 export function setData(m: MapGL, source: string, data: FC) {
   ;(m.getSource(source) as GeoJSONSource | undefined)?.setData(data)

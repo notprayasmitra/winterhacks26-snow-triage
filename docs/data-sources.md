@@ -41,6 +41,7 @@ gdal_translate -of GTiff -co COMPRESS=DEFLATE -projwin_srs EPSG:4326 -projwin 75
 uv run python -m network.from_extract                    # districts with a `boundary` in config/regions.yaml -> hp_districts
 uv run python -m simulation.statewide --default-storm 5  # replay ERA5-Land storms; storm 5 becomes the default closures
 uv run python -m network.from_extract --scope state      # optional: all 12 districts -> himachal_statewide
+uv run python scripts/district_outlines.py               # district borders and labels for the map -> web/public/districts.json
 ```
 
 **Adding a district (scaling out):** add a `boundary:` (geoBoundaries `shapeName`) to its entry in

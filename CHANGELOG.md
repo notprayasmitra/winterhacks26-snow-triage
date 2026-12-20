@@ -5,6 +5,16 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Removed (Synthetic stress test)
+- Removed the generated statewide stress-test network (`web/src/synthetic.ts`, `?stress=N`, the "Scale testing" section of the scenario dialog and its captions). The real 4-district network (4,585 roads) now covers large-network testing. `web/tests/scale.test.ts` runs the region-table, paged-list and browser-planner checks on `hp_districts` instead.
+
+### Changed (Manali demo labelled as a fallback)
+- The scenario dialog tags the Manali demo **Fallback** and explains why it stays: the app falls back to it when the real network can't load, it is the backend's built-in default for `/scenarios` and `/plan`, and it works fully offline (the browser can check every repair order of 22 roads). The in-app Docs and `web/README.md` say the same.
+
+### Added (District boundaries on the map)
+- The map now shows which area is which district: each district in the scenario gets a light tint, a dashed border and its name (e.g. LAHAUL AND SPITI, KULLU, KINNAUR, SHIMLA) drawn above the settlement markers until zoom 10. Legend entry "District border". Works on the Amazon style (its own glyphs) and the built-in basemaps.
+- `scripts/district_outlines.py` writes `web/public/districts.json` (42 kB; 12 districts simplified to 300 m from geoBoundaries ADM2, plus one label point each; served as `.json` for Amplify's rewrite rule). `mapLayers.ts` adds the `district-fill`, `district-line` and `district-label` layers for scenarios with regions.
+
 ### Fixed (Road shapes drawn backwards)
 - `network/from_extract.py`: when a road's stored shape ran from its `v` end to its `u` end, the orientation check kept it as is instead of reversing it, so about half of all road shapes were drawn start → far end → back along the road → end. On the map this showed as long straight lines and zig-zags (Kaza–Grampoo Road drawn 135 km for a 61 km road, with a 38 km straight jump). Planning was never affected (it uses lengths and connections, not shapes). Rebuilt `hp_districts` (storms and default closures unchanged) and `himachal_statewide`; now 1 of 4,585 district roads is drawn more than 15% longer than its true length. Regression test `test_road_shapes_run_from_u_to_v`.
 - The ? data-sources icon was 10 px off centre (it picked up the scenario button's chevron margin).

@@ -1,4 +1,4 @@
-// Browser planner for large networks (offline / synthetic only). The demo simulator in demo.ts
+// Browser planner for large networks (used when the Python optimizer is unavailable). The demo simulator in demo.ts
 // recomputes access for every candidate road, which is fine for 22 roads and far too slow for
 // thousands. This keeps the same crew scheduling but scores roads against a union-find of the
 // open network, so each decision is near O(pending roads). It is a heuristic, NOT the Python
@@ -212,9 +212,6 @@ export function fastPlan(s: Scenario, c: Settings): Plan {
       assumptions: [
         ...(c.byRegion ? ['Crews work only in their own district (district crew pools).'] : []),
         'Large-network browser heuristic: greedy people reconnected per crew-hour on a union-find of the open network. Not the Python optimizer.',
-        ...(s.meta?.synthetic
-          ? ['Synthetic statewide network: roads, settlements, populations, closures and clearance times are all generated.']
-          : []),
       ],
     },
   }

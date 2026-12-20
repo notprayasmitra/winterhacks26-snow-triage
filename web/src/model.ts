@@ -44,7 +44,6 @@ export type Scenario = {
   regions?: Region[]
   meta?: {
     is_simulated?: boolean
-    synthetic?: boolean
     source?: string
     notes?: string[]
     assumptions?: string[]
