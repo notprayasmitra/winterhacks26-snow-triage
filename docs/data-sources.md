@@ -29,9 +29,9 @@ What is real, what is simulated, and where it lives.
 ```sh
 curl -L -o data/raw/osm/northern-zone-latest.osm.pbf https://download.geofabrik.de/asia/india/northern-zone-latest.osm.pbf   # ~216 MB
 ogr2ogr -f GeoJSON data/processed/hp_roads.geojson data/raw/osm/northern-zone-latest.osm.pbf lines \
-  -clipsrc web/public/himachal.geojson -where "highway IN ('motorway','trunk','primary','secondary','tertiary','unclassified','residential')"
+  -clipsrc web/public/himachal.json -where "highway IN ('motorway','trunk','primary','secondary','tertiary','unclassified','residential')"
 ogr2ogr -f GeoJSON data/processed/hp_places.geojson data/raw/osm/northern-zone-latest.osm.pbf points \
-  -clipsrc web/public/himachal.geojson -where "place IN ('city','town','village','hamlet','suburb')"
+  -clipsrc web/public/himachal.json -where "place IN ('city','town','village','hamlet','suburb')"
 # hospitals, clinics, markets: points and multipolygons layers filtered on other_tags -> hp_facilities_pts / hp_facilities_poly .geojson
 # districts: geoBoundaries IND ADM2 filtered with -spat 75.6 30.4 79.0 33.2 -> data/raw/boundaries/hp_districts.geojson
 # population: WorldPop 2020 1 km UN-adjusted (ind_ppp_2020_1km_UNadj.tif) clipped to HP
@@ -57,4 +57,4 @@ uv run python -m network.from_extract --scope state      # optional: all 12 dist
 | Which roads close, clearance hours, crews needed | `simulation/scenarios.py` altitude model + snowline ramp 1,200 to 1,800 m | Simulated assumption |
 | Depots in districts without an OSM shop or market | Most populous settlement | Assumed, flagged `synthetic` |
 
-The Himachal outline in `web/public/himachal.geojson` is simplified, so a few border roads may be clipped or kept slightly off.
+The Himachal outline in `web/public/himachal.json` is simplified, so a few border roads may be clipped or kept slightly off.

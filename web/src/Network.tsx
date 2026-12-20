@@ -114,7 +114,7 @@ function basemap(base: Base): StyleSpecification {
         base === 'relief'
           ? { type: 'image', url: '/relief.webp', coordinates: corners }
           : { type: 'raster', tileSize: 256, ...tileSources[base], tiles: [...tileSources[base].tiles] },
-      himachal: { type: 'geojson', data: new URL('/himachal.geojson', location.href).href },
+      himachal: { type: 'geojson', data: new URL('/himachal.json', location.href).href },
     },
     layers: [
       { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } },
@@ -386,7 +386,7 @@ export function Network({
           const below = m.getStyle().layers?.find((l) => l.type === 'symbol')?.id
           m.addSource('himachal', {
             type: 'geojson',
-            data: new URL('/himachal.geojson', location.href).href,
+            data: new URL('/himachal.json', location.href).href,
           })
           m.addLayer(
             {

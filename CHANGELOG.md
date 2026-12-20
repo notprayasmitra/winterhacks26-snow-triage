@@ -5,6 +5,9 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Fixed (Live site could not load the real road network)
+- Amplify's single-page-app rewrite answers any URL whose extension is not on its allow-list with `index.html`. `.json` is allowed, `.gz` and `.geojson` are not, so on the live site `/scenarios/hp_districts.json.gz` returned HTML and the app fell back to the Manali demo, and the Himachal outline never loaded. `web/scripts/copy-scenarios.mjs` now publishes the bundled scenarios as `public/scenarios/<id>.gzip.json` (still gzip bytes; `web/src/statewide.ts` detects and decompresses them), and `web/public/himachal.geojson` is renamed `himachal.json`. No Amplify console change needed.
+
 ### Added (Real district network as the landing scenario — `hp_districts`)
 - **Scope:** the districts with a `boundary` in `config/regions.yaml` (Kullu, Lahaul and Spiti, Kinnaur, Shimla; the ones with their own ERA5-Land series). Scale out by adding a district there and rebuilding (`docs/data-sources.md`). New `district_scenario` block in the config (id, default crews 20, shift 72 h).
 - `network/from_extract.py`: `--scope config` (default) clips roads, places and facilities to those district polygons and uses the config slugs as region ids; `--scope state` builds all 12 as before. New `--population` (WorldPop 2020 1 km XYZ, each cell to the nearest settlement within 10 km) and `--terrain` (Terrarium z11 GeoTIFF; `elevation_m` = highest sample along each road). `fill_regions` gives roads outside every polygon their neighbour's district. Fixed the scenario name being overwritten by a loop variable. Result: 4,585 roads, 5,164 settlements, 80 hospitals, 20 supply centres, 1.40M people (2011 census for these districts: about 1.37M), 0.31 MB.

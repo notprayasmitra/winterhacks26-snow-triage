@@ -8,7 +8,8 @@ export const DISTRICTS_ID = 'hp_districts'
 export const BUNDLED = new Set([STATEWIDE_ID, DISTRICTS_ID])
 
 // Too big for DynamoDB (400 KB items) and the Lambda response limit, so these ship as static gzip
-// files and are copied into public/ by scripts/copy-scenarios.mjs.
+// files, copied into public/ as <id>.gzip.json by scripts/copy-scenarios.mjs (Amplify's SPA rewrite
+// answers .gz URLs with index.html, but serves .json files).
 async function gunzipJson(path: string): Promise<unknown> {
   let res: Response
   try {
@@ -27,7 +28,7 @@ async function gunzipJson(path: string): Promise<unknown> {
 }
 
 export async function loadBundled(id: string): Promise<Scenario> {
-  const data = (await gunzipJson(`/scenarios/${id}.json.gz`)) as Scenario
+  const data = (await gunzipJson(`/scenarios/${id}.gzip.json`)) as Scenario
   if (!data.edges?.length || !data.nodes)
     throw new Error('The road network file is not in the expected format.')
   return data
@@ -38,7 +39,7 @@ export const loadStatewide = () => loadBundled(STATEWIDE_ID)
 // Replayed storms for a bundled scenario; empty if the file is missing.
 export async function loadStorms(id: string): Promise<Storm[]> {
   try {
-    const data = (await gunzipJson(`/scenarios/${id}_storms.json.gz`)) as Storm[]
+    const data = (await gunzipJson(`/scenarios/${id}_storms.gzip.json`)) as Storm[]
     return Array.isArray(data) ? data.filter((s) => s.end && Array.isArray(s.closed)) : []
   } catch {
     return []
