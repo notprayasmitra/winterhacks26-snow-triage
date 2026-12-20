@@ -153,3 +153,30 @@ def test_fill_regions_borrows_from_neighbouring_roads() -> None:
     ]
     assert fill_regions(edges) == 1
     assert [e["region"] for e in edges] == ["Kullu", "Kullu", "Kullu", None]
+
+
+def test_road_shapes_run_from_u_to_v() -> None:
+    """Regression: half the drawn shapes ran v -> u, so lines doubled back with long straight jumps."""
+
+    def line(pts: list[tuple[float, float]]) -> dict:
+        return {
+            "properties": {"highway": "tertiary"},
+            "geometry": {"type": "LineString", "coordinates": [list(p) for p in pts]},
+        }
+
+    def point(x: float, y: float, **p: str) -> dict:
+        return {"properties": p, "geometry": {"type": "Point", "coordinates": [x, y]}}
+
+    zig = [(0.0, 0.0), (0.01, 0.02), (0.02, 0.0), (0.03, 0.02), (0.04, 0.0)]
+    roads = [line(zig), line([(0.08, 0.0), (0.07, 0.02), (0.06, 0.0), (0.05, 0.02), (0.04, 0.0)])]
+    places = [point(0.0, 0.0, name="W", place="town"), point(0.08, 0.0, name="E", place="town")]
+    facilities = [point(0.04, 0.0, name="Clinic", other_tags='"amenity"=>"hospital"')]
+    data = build(roads, places, facilities, [_square("Una", -1, -1, 1, 1)], path_tol_m=10)
+    nodes = data["nodes"]
+    shaped = [e for e in data["edges"] if e.get("path")]
+    assert shaped
+    for e in shaped:
+        u, v = nodes[e["u"]], nodes[e["v"]]
+        first, last = e["path"][0], e["path"][-1]
+        d = lambda p, n: (p[0] - n["lon"]) ** 2 + (p[1] - n["lat"]) ** 2  # noqa: E731
+        assert d(first, u) < d(first, v) and d(last, v) < d(last, u)

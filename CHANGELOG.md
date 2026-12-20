@@ -5,6 +5,10 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Fixed (Road shapes drawn backwards)
+- `network/from_extract.py`: when a road's stored shape ran from its `v` end to its `u` end, the orientation check kept it as is instead of reversing it, so about half of all road shapes were drawn start → far end → back along the road → end. On the map this showed as long straight lines and zig-zags (Kaza–Grampoo Road drawn 135 km for a 61 km road, with a 38 km straight jump). Planning was never affected (it uses lengths and connections, not shapes). Rebuilt `hp_districts` (storms and default closures unchanged) and `himachal_statewide`; now 1 of 4,585 district roads is drawn more than 15% longer than its true length. Regression test `test_road_shapes_run_from_u_to_v`.
+- The ? data-sources icon was 10 px off centre (it picked up the scenario button's chevron margin).
+
 ### Fixed (Live site could not load the real road network)
 - Amplify's single-page-app rewrite answers any URL whose extension is not on its allow-list with `index.html`. `.json` is allowed, `.gz` and `.geojson` are not, so on the live site `/scenarios/hp_districts.json.gz` returned HTML and the app fell back to the Manali demo, and the Himachal outline never loaded. `web/scripts/copy-scenarios.mjs` now publishes the bundled scenarios as `public/scenarios/<id>.gzip.json` (still gzip bytes; `web/src/statewide.ts` detects and decompresses them), and `web/public/himachal.geojson` is renamed `himachal.json`. No Amplify console change needed.
 

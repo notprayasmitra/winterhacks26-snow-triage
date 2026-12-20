@@ -2542,3 +2542,9 @@ dialog:has(.scenario-dialog) {
 .crew-mode {
   margin-bottom: 14px;
 }
+/* The scenario row nudges its last icon (the dropdown chevron); keep the ? icon centred. */
+.scenario .data-info summary svg {
+  margin: 0;
+  width: 20px;
+  height: 20px;
+}

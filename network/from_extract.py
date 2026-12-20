@@ -552,8 +552,8 @@ def build(
         if path_tol_m is not None:
             inner = simplify(d["path"], path_tol_m)[1:-1]
             if inner:
-                a = d["path"][0] if d["path"][0] == u else d["path"][-1]
-                inner = inner if a == u else inner[::-1]
+                # The stored path may run v -> u; drawing expects u -> path -> v.
+                inner = inner if d["path"][0] == u else inner[::-1]
                 e["path"] = [[round(x, 4), round(y, 4)] for x, y in inner]
         e["_samples"] = [u, *d["path"][1:-1], v]
         edges.append(e)
