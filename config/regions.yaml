@@ -1,24 +1,35 @@
 # Single source of truth for study regions. Everything downstream reads this file.
 # Masks are GeoJSON polygons in data/regions/<mask>. Source: FAO GAUL level 2 (preferred)
 # or hand-drawn polygons. Masks are NOT yet present (milestone 2 / user-supplied).
+# Regions with a `boundary` are in the district scenario built by `network/from_extract.py`
+# (real OSM roads, WorldPop, elevation, ERA5 storms). To scale out, add a district here and rebuild.
+district_scenario:
+  id: hp_districts
+  default_crews: 20
+  default_shift_hours: 72
+
 regions:
   - name: Kullu
     slug: kullu
     mask: kullu.geojson
     state: Himachal Pradesh
+    boundary: "Kullu"   # geoBoundaries ADM2 shapeName; listed => in the district scenario
   - name: Lahaul and Spiti
     slug: lahaul_spiti
     mask: lahaul_spiti.geojson
     state: Himachal Pradesh
+    boundary: "Lahul & Spiti"   # geoBoundaries ADM2 shapeName; listed => in the district scenario
   - name: Kinnaur
     slug: kinnaur
     mask: kinnaur.geojson
     state: Himachal Pradesh
+    boundary: "Kinnaur"   # geoBoundaries ADM2 shapeName; listed => in the district scenario
 
   - name: Shimla
     slug: shimla
     mask: shimla.geojson
     state: Himachal Pradesh
+    boundary: "Shimla"   # geoBoundaries ADM2 shapeName; listed => in the district scenario
 
   # Manali is a town/tehsil INSIDE Kullu district, not a GAUL level-2 unit: needs a hand-drawn polygon.
   # It overlaps Kullu; keep it as a sub-region (for a focused demo area), do not double-count population.

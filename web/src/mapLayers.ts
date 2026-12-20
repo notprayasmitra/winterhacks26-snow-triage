@@ -19,10 +19,7 @@ function line(s: Scenario, e: Road, properties: Record<string, unknown>): Featur
     properties: { id: e.id, ...properties },
     geometry: {
       type: 'LineString',
-      coordinates: [
-        [a.lon, a.lat],
-        [b.lon, b.lat],
-      ],
+      coordinates: [[a.lon, a.lat], ...(e.path ?? []), [b.lon, b.lat]],
     },
   }
 }

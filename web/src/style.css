@@ -103,7 +103,7 @@ footer svg,
 }
 .plain,
 .brand,
-nav button {
+nav :is(button, a) {
   border: 0;
   background: none;
   padding: 0;
@@ -176,15 +176,15 @@ header {
 nav {
   gap: 8px;
 }
-nav button {
+nav :is(button, a) {
   height: 40px;
   padding: 0 15px;
   gap: 9px;
   font-weight: 700;
   font-size: 15px;
 }
-nav button[aria-current],
-nav button[aria-current]:hover:not(:disabled) {
+nav :is(button, a)[aria-current],
+nav :is(button, a)[aria-current]:hover:not(:disabled) {
   background: var(--ink);
   color: var(--paper);
 }
@@ -953,7 +953,7 @@ dialog::backdrop {
     font-size: 11px;
     margin-right: 0;
   }
-  nav button {
+  nav :is(button, a) {
     font-size: 14px;
     padding: 0 10px;
   }
@@ -1014,7 +1014,7 @@ dialog::backdrop {
     width: 100%;
     margin-top: 12px;
   }
-  nav button {
+  nav :is(button, a) {
     flex: 1;
   }
   .stat-icon {
@@ -1210,13 +1210,13 @@ dialog::backdrop {
   nav {
     gap: 0;
   }
-  nav button {
+  nav :is(button, a) {
     font-size: 12px;
     gap: 5px;
     padding: 0 5px;
     min-height: 37px;
   }
-  nav button svg {
+  nav :is(button, a) svg {
     width: 14px;
   }
   .stat {
@@ -1316,10 +1316,10 @@ dialog::backdrop {
   .panel-head h2 {
     font-size: 16px;
   }
-  nav button {
+  nav :is(button, a) {
     font-size: 11px;
   }
-  nav button svg {
+  nav :is(button, a) svg {
     display: none;
   }
   .counter label {
@@ -1585,7 +1585,7 @@ summary {
     flex-direction: column;
     align-items: stretch;
   }
-  .shell nav button {
+  .shell nav :is(button, a) {
     justify-content: flex-start;
     padding: 0 14px;
   }
@@ -1967,4 +1967,578 @@ button.more {
   width: 16px;
   height: 16px;
   color: #cf493a;
+}
+
+/* Docs page */
+.docs-page {
+  display: grid;
+  gap: 25px;
+  padding-bottom: 24px;
+}
+.docs-page .intro {
+  padding-bottom: 0;
+  margin-bottom: -2px;
+}
+.docs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: stretch;
+}
+.docs-body {
+  padding: 16px 22px 20px;
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.docs-page .stat > div {
+  min-width: 0;
+  padding-right: 12px;
+}
+.docs-page .cards .stat strong {
+  font-size: clamp(17px, 1.4vw, 22px);
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  white-space: normal;
+}
+.docs-steps p,
+.docs-list > div {
+  font-size: 14px;
+}
+.docs-body ul {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+}
+.docs-steps {
+  list-style: none;
+  margin: 0;
+  padding: 8px 22px;
+  counter-reset: step;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+}
+.docs-steps li {
+  counter-increment: step;
+  display: flex;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid #c6c1b6;
+}
+.docs-steps li:before {
+  content: counter(step);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: var(--yellow);
+  border: var(--line);
+  border-radius: 6px;
+  font: 800 15px var(--display);
+}
+.docs-steps h3 {
+  margin-bottom: 4px;
+}
+.docs-steps p {
+  line-height: 1.5;
+  color: #3b3a33;
+}
+.docs-cta {
+  padding: 14px 22px 18px;
+}
+.docs-list {
+  margin: 0;
+  padding: 6px 22px 8px;
+}
+.docs-list > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.45fr) 1fr;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid #d6d2c6;
+  line-height: 1.45;
+}
+.docs-list > div:last-child {
+  border-bottom: 0;
+}
+.docs-list dt {
+  font-weight: 800;
+}
+.docs-list dd {
+  margin: 0;
+  color: #3b3a33;
+}
+.docs-note {
+  padding: 0 22px 18px;
+  font-size: 13px;
+  color: #59564b;
+}
+@media (max-width: 960px) {
+  .docs-grid,
+  .docs-steps {
+    grid-template-columns: 1fr;
+  }
+  .utilities .docs span {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .docs-list > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+@media (min-width: 961px) {
+  .shell .utilities .docs {
+    order: 1;
+    grid-column: 1 / -1;
+  }
+  .shell .utilities .export {
+    order: 2;
+  }
+}
+
+/* Sidebar links: Dashboard, Recovery plan and Docs are real routes (/, /plan, /docs). */
+nav a,
+.utilities a.docs {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 6px;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+nav a svg,
+.utilities a.docs svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.2;
+  flex-shrink: 0;
+}
+nav a:hover:not([aria-current]),
+.utilities a.docs:hover:not([aria-current]) {
+  background: #f3edd8;
+}
+nav a[aria-current],
+.utilities a.docs[aria-current] {
+  background: var(--ink);
+  color: var(--paper);
+}
+nav a[aria-disabled='true']:not([aria-current]) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Map type toggle: Road map (streets and places) or Terrain (relief and contours). */
+.map-mode {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  border: var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 2px 2px var(--ink);
+  background: var(--paper);
+  z-index: 1;
+}
+.map-mode button {
+  border: 0;
+  border-radius: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  gap: 7px;
+  font-size: 13px;
+}
+.map-mode button + button {
+  border-left: var(--line);
+}
+.map-mode button svg {
+  width: 16px;
+  height: 16px;
+}
+.map-mode button[aria-pressed='true'],
+.map-mode button[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
+}
+@media (max-width: 560px) {
+  .map-mode {
+    left: 10px;
+    bottom: 10px;
+  }
+  .map-mode button {
+    min-height: 32px;
+    width: 34px;
+    padding: 0;
+  }
+  .map-mode button span {
+    display: none;
+  }
+}
+/* The selected road/place card and hover label sit above the map type toggle. */
+.map-info,
+.hover-label {
+  bottom: 66px;
+}
+@media (max-width: 560px) {
+  .map-info,
+  .hover-label {
+    bottom: 52px;
+  }
+}
+
+/* Village search (real-road scenarios) */
+.village-search {
+  margin-top: 18px;
+}
+.village-body {
+  padding: 12px 22px 18px;
+}
+.search-row {
+  gap: 8px;
+}
+.search-row input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 15px;
+  padding: 10px 12px;
+  border: var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.matches {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.matches button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.matches button:hover {
+  background: #f3efe2;
+}
+.matches span {
+  color: #59564b;
+  font-size: 13px;
+}
+.matches i,
+.village-card dd {
+  font-style: normal;
+  font-weight: 600;
+}
+.matches i {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #a4d8bb;
+}
+.matches i.cut {
+  background: #ffab96;
+}
+.village-card {
+  margin-top: 12px;
+}
+.village-card h3 {
+  font-family: var(--display);
+  font-size: 20px;
+  margin: 0;
+}
+.village-card p {
+  margin: 4px 0 10px;
+  color: #59564b;
+  font-size: 14px;
+}
+.village-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.village-card dt {
+  color: #59564b;
+}
+.village-card dd {
+  margin: 0;
+}
+.village-card dd.cut {
+  color: #b3261e;
+}
+.village-card dd.ok {
+  color: #1d6b40;
+}
+
+/* Crew deployment: shared pool or per-district pools */
+.crew-mode h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.segmented {
+  display: inline-flex;
+  border: var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.segmented button {
+  border: 0;
+  border-radius: 0;
+  padding: 7px 14px;
+  background: #fff;
+  font-weight: 600;
+}
+.segmented button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.crew-mode .hint .plain {
+  margin-left: 6px;
+  text-decoration: underline;
+}
+.crew-input {
+  width: 64px;
+  font: inherit;
+  padding: 4px 6px;
+  border: var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+/* Data-sources popover next to the scenario picker */
+.scenario {
+  position: relative;
+}
+.data-info {
+  position: relative;
+}
+.data-info summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 2px 2px var(--ink);
+  cursor: pointer;
+}
+.data-info summary::-webkit-details-marker {
+  display: none;
+}
+.data-info[open] summary {
+  background: var(--yellow);
+}
+.data-info-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 30;
+  width: min(440px, 86vw);
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--paper);
+  border: var(--line);
+  border-radius: 10px;
+  box-shadow: 4px 4px var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.info-block b {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 3px 7px;
+  background: #ffab96;
+}
+.info-block.storm b {
+  background: #c4b9ee;
+}
+
+/* Scenario dialog: grouped sections, compact storm grid */
+dialog:has(.scenario-dialog) {
+  width: min(720px, 94vw);
+}
+.scenario-dialog {
+  display: grid;
+  gap: 22px;
+}
+.scenario-dialog h3 {
+  margin: 0 0 8px;
+  font: 600 12px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: #59564b;
+}
+.scenario-dialog .hint {
+  margin: 0 0 10px;
+}
+.scenario-dialog .scenario-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.scenario-dialog .scenario-option p {
+  font-size: 13px;
+  margin-top: 4px;
+  color: #59564b;
+}
+.scenario-dialog .scenario-option[aria-pressed='true'] {
+  background: #ffecb3;
+}
+.scenario-dialog .scenario-option.synthetic {
+  background: #f1efe7;
+}
+.scenario-dialog .tag {
+  font: 600 11px var(--mono);
+  font-style: normal;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  margin-left: 6px;
+  background: #c4b9ee;
+  vertical-align: middle;
+}
+.scenario-dialog .storm-list {
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 0;
+}
+.scenario-dialog .storm-list button {
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  background: #fff;
+}
+.scenario-dialog .storm-list button span:first-child {
+  font-weight: 700;
+}
+.scenario-dialog .storm-list button b {
+  text-align: right;
+}
+.scenario-dialog .storm-list button span:last-child {
+  grid-column: 1 / -1;
+  text-align: left;
+  color: #59564b;
+  font-size: 13px;
+}
+.scenario-dialog .storm-list button[aria-pressed='true'] {
+  background: var(--yellow);
+}
+@media (max-width: 560px) {
+  .scenario-dialog .storm-list {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.village-search {
+  margin: 20px 0;
+}
+
+/* UI pass */
+.panel.empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-height: 0;
+  padding: 18px 22px;
+  text-align: left;
+}
+.panel.empty .primary {
+  width: auto;
+  padding: 10px 18px;
+}
+.panel.empty span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.storm-select {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.storm-select select {
+  font: inherit;
+  font-weight: 500;
+  padding: 8px 10px;
+  border: var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.crew-mode-row {
+  gap: 12px;
+  align-items: center;
+  margin-top: 6px;
+}
+.crew-mode-row .segmented {
+  margin-top: 0;
+}
+.resplit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.resplit svg {
+  width: 14px;
+  height: 14px;
+}
+.crew-mode .hint {
+  margin: 8px 0 0;
+}
+.run-hint {
+  margin: 8px 0 0;
+  text-align: center;
+}
+.road-option small,
+.step-region {
+  color: #77736a;
+  font-style: normal;
+  font-weight: 500;
+}
+.crew-mode {
+  margin-bottom: 14px;
 }

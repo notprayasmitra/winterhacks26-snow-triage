@@ -23,9 +23,10 @@ def plan_one(
     shift_hours: float,
     strategy: str,
     baseline: str = "highway_class",
+    crews_by_region: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     net = build_network(scenario, closed_road_ids)
-    jobs, deferred = schedule(net, crews, shift_hours, strategy, baseline)
+    jobs, deferred = schedule(net, crews, shift_hours, strategy, baseline, crews_by_region)
     steps, metrics, timeline = evaluate(net, jobs, shift_hours)
     return {
         "steps": steps,
@@ -41,18 +42,30 @@ def run_plan(
     crews: int,
     shift_hours: float = 24,
     baseline: str = "highway_class",
+    crews_by_region: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Compare a naive baseline with the optimised plan.
 
     Called by ``backend/handlers/plan.py`` (``POST /plan``). ``baseline`` is ``"highway_class"`` (most important
     road class first) or ``"report_order"`` (the order roads appear in ``closed_road_ids``).
+
+    ``crews_by_region`` ({district id: crews}) switches to district crew pools: a crew only clears roads in its
+    own district, and ``crews`` becomes the sum of the pools.
     """
+    if crews_by_region:
+        if any(not isinstance(n, int) or n < 0 for n in crews_by_region.values()):
+            raise ValueError("crews_by_region values must be non-negative integers")
+        crews = sum(crews_by_region.values())
     if crews < 1:
         raise ValueError("crews must be >= 1")
     if shift_hours <= 0:
         raise ValueError("shift_hours must be > 0")
-    base = plan_one(scenario, closed_road_ids, crews, shift_hours, "baseline", baseline)
-    opt = plan_one(scenario, closed_road_ids, crews, shift_hours, "optimized")
+    base = plan_one(
+        scenario, closed_road_ids, crews, shift_hours, "baseline", baseline, crews_by_region
+    )
+    opt = plan_one(
+        scenario, closed_road_ids, crews, shift_hours, "optimized", baseline, crews_by_region
+    )
     bm, om = base["metrics"], opt["metrics"]
     unknown = build_network(scenario, closed_road_ids).unknown_road_ids
     return {
@@ -79,6 +92,15 @@ def run_plan(
             "unknown_road_ids": unknown,
             "baseline_mode": baseline,
             "is_simulated": True,
-            "assumptions": ASSUMPTIONS,
+            "crews_by_region": crews_by_region or None,
+            "assumptions": (
+                [
+                    "Crews work only in their own district (district crew pools); travel within a "
+                    "district is ignored.",
+                    *ASSUMPTIONS[1:],
+                ]
+                if crews_by_region
+                else ASSUMPTIONS
+            ),
         },
     }

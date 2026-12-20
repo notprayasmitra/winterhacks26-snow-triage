@@ -6,10 +6,15 @@ export function Regions({
   stats,
   focus,
   synthetic,
+  crews,
+  setCrews,
 }: {
   stats: RegionStat[]
   focus: (id: string) => void
   synthetic?: boolean
+  // District crew pools: crews per region id, editable when setCrews is given.
+  crews?: Record<string, number>
+  setCrews?: (id: string, n: number) => void
 }) {
   const top = Math.max(1, ...stats.map((r) => r.affected))
   const hit = stats.filter((r) => r.affected || r.blocked).length
@@ -32,6 +37,7 @@ export function Regions({
               <th>Blocked roads</th>
               <th>Isolated settlements</th>
               <th>People cut off</th>
+              {crews && <th>Crews</th>}
               <th aria-label="Zoom" />
             </tr>
           </thead>
@@ -51,6 +57,25 @@ export function Regions({
                     <b>{fmt(r.affected)}</b>
                   </div>
                 </td>
+                {crews && (
+                  <td>
+                    {setCrews ? (
+                      <input
+                        className="crew-input"
+                        aria-label={'Crews in ' + r.name}
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={crews[r.id] ?? 0}
+                        onChange={(e) =>
+                          setCrews(r.id, Math.max(0, Math.min(200, Math.round(+e.target.value) || 0)))
+                        }
+                      />
+                    ) : (
+                      fmt(crews[r.id] ?? 0)
+                    )}
+                  </td>
+                )}
                 <td>
                   <button className="plain" title={'Show ' + r.name + ' on the map'} onClick={() => focus(r.id)}>
                     <ScanSearch />
@@ -62,6 +87,7 @@ export function Regions({
         </table>
         <p>
           Sorted by people without access to both a hospital and a supply centre.
+          {crews && ' Crews work only in their own district; a district with 0 crews has its roads deferred.'}
           {synthetic && ' Synthetic data: district names are real, everything else is generated.'}
         </p>
       </div>

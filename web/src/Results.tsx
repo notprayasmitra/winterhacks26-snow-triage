@@ -17,6 +17,7 @@ import {
   summarize,
   timeline,
   roadName,
+  regionName,
   type Plan,
   type Scenario,
   type Settings,
@@ -39,7 +40,7 @@ function rows({ s, c, plan }: Report) {
       String(plan[k].deferred_road_ids?.length ?? c.closed.length - steps.length),
       m.access_auc_pct === undefined ? '' : m.access_auc_pct + '%',
       m.mean_hours_to_hospital === undefined ? '' : m.mean_hours_to_hospital + ' h',
-      m.pop_hours_without_access === undefined ? '' : fmt(m.pop_hours_without_access),
+      m.pop_hours_without_access === undefined ? '' : fmt(Math.round(m.pop_hours_without_access)),
       m.pop_without_hospital_at_end === undefined ? '' : fmt(m.pop_without_hospital_at_end),
     ]
   })
@@ -264,7 +265,7 @@ export function Comparison({ report, time }: { report: Report; time?: number }) 
           {gain !== undefined && (
             <div className="access-note">
               <strong>
-                {fmt(Math.abs(gain))} person-hours {gain < 0 ? 'lost' : 'gained'}
+                {fmt(Math.round(Math.abs(gain)))} person-hours {gain < 0 ? 'lost' : 'gained'}
               </strong>
               <p>
                 Access over time measures how much of the shift people could reach both services.
@@ -457,7 +458,10 @@ export function Sequence({
                 {i + 1}
               </strong>
               <span>
-                {t.road_name}
+                {roads.get(t.road_id) ? roadName(roads.get(t.road_id)!) : t.road_name}
+                {roads.get(t.road_id)?.region && (
+                  <em className="step-region"> · {regionName(report.s, roads.get(t.road_id)!.region)}</em>
+                )}
                 <small>
                   <Clock3 />
                   {t.start_hour}–{t.end_hour}h · {t.crews_used} crew{t.crews_used === 1 ? '' : 's'} · +

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import os
+import re
 from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from .default_scenario import DEFAULT_SCENARIO_ID, build_default_scenario
@@ -123,6 +127,34 @@ def get_bedrock_client() -> Any:
     return boto3.client("bedrock-runtime", region_name=bedrock_region)
 
 
+# Scenarios too big for DynamoDB (400 KB item limit) ship as gzipped JSON next to the code. Locally they live
+# in <repo>/data/scenarios; in Lambda the optimizer layer copies them to /opt/python/scenario_data.
+_SCENARIO_FILE_RE = re.compile(r"^[a-z0-9_]{1,64}$")
+
+
+def _scenario_dirs() -> list[Path]:
+    override = os.environ.get("SCENARIO_DATA_DIR")
+    return [
+        *([Path(override)] if override else []),
+        Path(__file__).resolve().parents[2] / "data" / "scenarios",
+        Path("/opt/python/scenario_data"),
+    ]
+
+
+@lru_cache(maxsize=4)
+def load_bundled_scenario(scenario_id: str) -> dict[str, Any] | None:
+    """Return a scenario from a bundled ``<id>.json.gz`` file, or None. Cached across warm invocations."""
+    if not _SCENARIO_FILE_RE.match(scenario_id):
+        return None
+    for folder in _scenario_dirs():
+        path = folder / f"{scenario_id}.json.gz"
+        if path.is_file():
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else None
+    return None
+
+
 def load_scenario_or_default(scenario_id: str) -> tuple[dict[str, Any] | None, str]:
     """Load a scenario from DynamoDB, falling back to built-in default for himachal_dec18.
 
@@ -141,4 +173,8 @@ def load_scenario_or_default(scenario_id: str) -> tuple[dict[str, Any] | None, s
 
     if scenario_id == DEFAULT_SCENARIO_ID:
         return build_default_scenario(), "builtin_default"
+    bundled = load_bundled_scenario(scenario_id)
+    if bundled is not None:
+        # Shared across warm invocations: handlers must treat it as read-only.
+        return bundled, "bundled_file"
     return None, "not_found"

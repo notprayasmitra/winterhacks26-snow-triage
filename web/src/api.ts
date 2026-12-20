@@ -38,6 +38,7 @@ export async function plan(s: Scenario, c: Settings) {
     scenario_id: s.scenario_id,
     closed_road_ids: c.closed,
     crews: c.crews,
+    ...(c.byRegion ? { crews_by_region: c.byRegion } : {}),
     shift_hours: c.hours,
     clearance_hours_by_road: s.durationOverrides,
   })

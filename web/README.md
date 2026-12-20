@@ -32,6 +32,17 @@ Choose a date under **Scenario → Historical storms**. These 12 presets use the
 
 The API applies `clearance_hours_by_road` for one plan and echoes it in `meta`. This keeps storm durations independent of the saved scenario. Deploy the updated plan handler alongside the frontend. An older endpoint will still run ordinary scenarios, but the dashboard rejects storm comparisons if the hours were ignored. Bulletin submission is disabled during a storm replay.
 
+## Real district network (landing scenario)
+
+The app opens on `hp_districts`: real OpenStreetMap roads for the districts listed with a `boundary` in `config/regions.yaml` (now Kullu, Lahaul and Spiti, Kinnaur and Shimla), WorldPop populations and road elevations. Its default closures replay the real ERA5-Land storm of 2 Feb 2024, and **Scenario → Historical storms** replays the others (closures and clearance times are simulated). `?statewide` opens all 12 districts instead, and `?demo` keeps the 22-road Manali demo. The files ship as static gzip in `public/scenarios` (copied from `data/scenarios` by `predev`/`prebuild`) and are planned by the Python optimizer through `POST /plan`, which reads the same bundled file by `scenario_id`. If the API cannot plan it, the browser heuristic runs with a warning.
+
+- **Crew deployment:** Shared (one pool) or By district (crews split by blocked roads, editable per district in the Regions table, sent as `crews_by_region`). Crews never leave their district; a district with 0 crews has its roads deferred.
+- **Find a village:** search 5,000+ settlements, zoom to one, see whether it is cut off now and the hour each strategy reconnects it.
+- **Storms:** the Storm menu in Scenario controls (and the scenario dialog) switches between the replayed ERA5-Land storms; the header label reads e.g. "4 districts · Storm 20 Mar 2026". The **?** next to the scenario button explains what is real (OSM, WorldPop, ERA5) and what is simulated.
+- **Roads:** unnamed OSM roads are labelled by class ("Unnamed tertiary road"), and the Roads list and clearance sequence show each road's district.
+- **Planning:** large storms take the optimizer roughly 10 to 25 s locally; the Run button counts seconds. When a plan cannot reach everyone within the shift, the outcome card shows "Access at shift end · N% by H h".
+- Deep links (`/docs`, `/plan`) stay on their page while the network loads.
+
 ## Statewide scale
 
 Scenarios may include `regions: [{id, name, parent?}]` and a `region` field on roads and places. Both are optional. With regions present, the dashboard shows a **Regions** table ranked by people cut off, region filters in **Roads**, and region-scoped random closures. Above 400 roads the map switches from the SVG overlay to MapLibre layers (`src/mapLayers.ts`). Roads are drawn by class, settlements cluster, and long plan lists render 50 rows at a time. Settlement labels use the MapLibre demo glyph server and only appear on the built-in basemaps.
@@ -40,7 +51,7 @@ To try it without real data, open `/?stress` or choose **Scenario → Scale test
 
 ## Map and snowfall
 
-MapLibre uses a bundled relief layer by default. Road curves are schematic connections between the supplied endpoints. For Amazon Location set `VITE_MAP_STYLE_URL` to the SAM `MapStyleUrl` and `VITE_MAP_API_KEY` to the public map key **value**, not its name. Vite embeds both in the client. The map sends the key only to the matching Amazon Location origin and falls back to the local relief layer on map errors. A flat SVG view supports browsers without WebGL 2. With a custom basemap, check that its attribution and access restrictions are suitable for your deployment.
+MapLibre uses a bundled relief layer by default. Demo roads are drawn along their real routes: `src/roadGeometry.json`, fetched from OpenStreetMap via the public OSRM router by `scripts/road_geometry.py` (re-run it from the repo root if the demo roads change). A road uses its stored shape only when its ID and both end places match, and a straight link joins any marker that sits off the mapped road. Other networks keep schematic curves or straight lines. Route data © OpenStreetMap contributors (ODbL). For Amazon Location set `VITE_MAP_STYLE_URL` to the SAM `MapStyleUrl` and `VITE_MAP_API_KEY` to the public map key **value**, not its name. Vite embeds both in the client. The map sends the key only to the matching Amazon Location origin and falls back to the local relief layer on map errors. A flat SVG view supports browsers without WebGL 2. With a custom basemap, check that its attribution and access restrictions are suitable for your deployment.
 
 - Base geography © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The graph comes from the selected scenario.
 - [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) accessed 2026-12-19. Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey. The local relief is derived from Terrarium elevation values for zoom 10, columns 728–734 and rows 412–416, with shaded elevation bands. [Source credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
@@ -55,5 +66,15 @@ npm run preview
 ```
 
 Tests invoke the Python handlers with AWS storage disabled and Bedrock extraction stubbed. They check the real optimizer, fallback schedule parity, storm presets, bulletin changes, API errors and snowfall conversion. Regenerate `src/scenario.json` from `backend.handlers.default_scenario.build_default_scenario()` if the fixture changes.
+
+## Pages and URLs
+
+| URL | Page |
+| --- | --- |
+| `/` | Dashboard: current closures, scenario controls, regions, plan preview |
+| `/plan` | Recovery plan: clearance timeline, comparison and metrics |
+| `/docs` | Docs: what the project does and how to use it |
+
+These are client-side routes (History API, no router dependency). Back/Forward, reload and the query string (for example `?stress=2500`) all work. The scenario, settings and plan live in memory, so they carry across pages but reset on a full reload; `/plan` re-runs the plan after a reload. A static host must serve `index.html` for these paths. Vite dev and `npm run preview` already do. On Amplify, add a rewrite rule (Hosting, Rewrites and redirects): source `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|geojson)$)([^.]+$)/>`, target `/index.html`, type `200 (Rewrite)`.
 
 For Amplify, build from a full repository checkout with `cd web && npm ci && npm run build`. Publish `web/dist` and set the API environment variable before building. The Python adapter is limited to the Vite development server.

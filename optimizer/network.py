@@ -59,6 +59,7 @@ class Road:
     length_m: float
     clearance_hours: float
     crews_required: int
+    region: str = ""  # district id; used for district crew pools
 
 
 @dataclass
@@ -147,6 +148,7 @@ def build_network(scenario: dict[str, Any], closed_road_ids: list[str]) -> Recov
             length_m=_num(e.get("length_m"), 0.0),
             clearance_hours=_num(e.get("clearance_hours"), DEFAULT_CLEARANCE_HOURS),
             crews_required=max(1, int(_num(e.get("crews_required"), DEFAULT_CREWS_REQUIRED))),
+            region=str(e.get("region") or ""),
         )
     return RecoveryNetwork(
         blocks=blocks, closed=closed, total_population=total, unknown_road_ids=unknown

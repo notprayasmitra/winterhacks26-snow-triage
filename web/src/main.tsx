@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, type MouseEvent, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   UsersRound,
@@ -47,11 +47,14 @@ import {
   type Scenario,
   type Plan,
   type Strategy,
+  type Storm,
 } from './model'
 import { demo, simulateDemo } from './demo'
 import { fastPlan } from './fastplan'
 import { SYNTHETIC_ID, statewide } from './synthetic'
+import { BUNDLED, DISTRICTS_ID, STATEWIDE_ID, loadBundled, loadStorms } from './statewide'
 import { Regions } from './Regions'
+import { VillageSearch } from './VillageSearch'
 import { Docs } from './Docs'
 import * as api from './api'
 import Snowfall from './Snowfall'
@@ -166,6 +169,18 @@ function Counter({
   )
 }
 const MapView = memo(Network)
+// Each page has its own URL, so it can be linked, reloaded and reached with Back/Forward.
+type View = 'dashboard' | 'plan' | 'docs'
+const PATHS: Record<View, string> = { dashboard: '/', plan: '/plan', docs: '/docs' }
+const TITLES: Record<View, string> = {
+  dashboard: 'Recovery dashboard · Snow Triage',
+  plan: 'Recovery plan · Snow Triage',
+  docs: 'Docs · Snow Triage',
+}
+const fromPath = (path: string): View => {
+  const p = path.replace(/\/+$/, '')
+  return p === '/plan' ? 'plan' : p === '/docs' ? 'docs' : 'dashboard'
+}
 const PLAY_MS = 20000 // a full shift plays in 20 seconds
 const statIcons = [Construction, UsersRound, House, HardHat]
 // The plan view reports outcomes, not the current situation, so its cards have their own icons.
@@ -176,6 +191,25 @@ const offlinePlan = (s: Scenario, c: Settings) =>
 // ?stress=5000 opens the synthetic statewide network with that many settlements.
 const stressSize = Math.min(20000, Math.max(200, +(new URLSearchParams(location.search).get('stress') ?? 0) || 2500))
 const stressRequested = new URLSearchParams(location.search).has('stress')
+// The app lands on the real OSM district network (public/scenarios, built by network/from_extract).
+// ?statewide opens all 12 districts instead; ?demo keeps the 22-road Manali demo.
+const statewideRequested = new URLSearchParams(location.search).has('statewide')
+const demoRequested = new URLSearchParams(location.search).has('demo')
+const landingId = statewideRequested ? STATEWIDE_ID : DISTRICTS_ID
+// Split crews across districts in proportion to their blocked roads (at least 1 where any are blocked).
+function splitCrews(s: Scenario, closed: string[], total: number): Record<string, number> {
+  const regions = s.regions ?? []
+  const shut = new Set(closed)
+  const blocked = new Map(regions.map((r) => [r.id, 0]))
+  for (const e of s.edges) if (shut.has(e.id) && e.region) blocked.set(e.region, (blocked.get(e.region) ?? 0) + 1)
+  const sum = [...blocked.values()].reduce((a, b) => a + b, 0) || 1
+  const out: Record<string, number> = {}
+  for (const r of regions) {
+    const n = blocked.get(r.id) ?? 0
+    out[r.id] = n ? Math.max(1, Math.round((total * n) / sum)) : 0
+  }
+  return out
+}
 let stressCache: Scenario | undefined
 const stress = () => (stressCache ??= statewide(stressSize))
 function App() {
@@ -184,7 +218,7 @@ function App() {
     [s, scenario] = useState(demo)
   const [c, settings] = useState(defaults(demo)),
     [plan, result] = useState<Plan>()
-  const [view, show] = useState<'dashboard' | 'plan' | 'docs'>('dashboard')
+  const [view, setView] = useState<View>(() => fromPath(location.pathname))
   const [dialog, open] = useState(''),
     [busy, wait] = useState(!!api.base),
     [error, warn] = useState('')
@@ -192,9 +226,30 @@ function App() {
     [playing, setPlaying] = useState(false),
     [strategy, strategySet] = useState<Strategy>('optimized')
   const [selected, select] = useState('')
-  const [loading, load] = useState(!!api.base)
+  const [loading, load] = useState(!!api.base),
+    [booted, setBooted] = useState(false)
   const [area, zoomTo] = useState<{ bounds: Bounds; n: number }>()
   const [scope, setScope] = useState({ region: '', count: 15 })
+  const infoRef = useRef<HTMLDetailsElement>(null)
+  // Seconds spent planning, so a 10–30 s optimizer run visibly makes progress.
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    if (!busy) return setElapsed(0)
+    const start = Date.now()
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(id)
+  }, [busy])
+  // Close the data-sources popover on any click outside it.
+  useEffect(() => {
+    const close = (e: Event) => {
+      const el = infoRef.current
+      if (el?.open && !el.contains(e.target as Node)) el.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [])
+  // Replayed ERA5 storms for the loaded bundled scenario (its unmodified base is kept for re-use).
+  const [bundledStorms, setBundledStorms] = useState<{ base: Scenario; storms: Storm[] }>()
   const preview = view === 'plan' && !!plan
   const docs = view === 'docs'
   const report = plan && { s, c, plan }
@@ -211,6 +266,13 @@ function App() {
     setTime(h)
     select('')
   }
+  // Each view has its own URL. Keep the query string so `?stress=N` survives navigation.
+  function show(next: View, replace = false) {
+    if (fromPath(location.pathname) !== next)
+      history[replace ? 'replaceState' : 'pushState'](null, '', PATHS[next] + location.search)
+    setView(next)
+    document.title = TITLES[next]
+  }
   function dashboard() {
     seek(0)
     show('dashboard')
@@ -220,9 +282,16 @@ function App() {
     show('docs')
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
-  function change(next: Settings) {
+  // Open a nav link in place; modified clicks (new tab, etc.) keep their browser behaviour.
+  const go = (e: MouseEvent, action: () => void) => {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    if (!busy) action()
+  }
+  // nav=false keeps the current page (used when the landing network loads behind /docs or /plan).
+  function change(next: Settings, nav = true) {
     settings(next)
-    dashboard()
+    if (nav) dashboard()
     result(undefined)
     warn('')
   }
@@ -232,8 +301,21 @@ function App() {
     seek(0)
     try {
       // Synthetic scenarios only exist in the browser, so they never go to the API.
-      const p =
-        remote && !next.meta?.synthetic ? await api.plan(next, config) : offlinePlan(next, config)
+      let p: Plan,
+        note = ''
+      if (remote && !next.meta?.synthetic) {
+        try {
+          p = await api.plan(next, config)
+        } catch (e) {
+          // A deployment without the bundled network file cannot plan it. Plan in the browser instead.
+          if (!BUNDLED.has(next.scenario_id)) throw e
+          p = offlinePlan(next, config)
+          note =
+            'The API could not plan this network (' +
+            (e as Error).message +
+            '). Showing the browser heuristic instead, not the Python optimizer.'
+        }
+      } else p = offlinePlan(next, config)
       result(p)
       if (review) {
         strategySet('optimized')
@@ -248,18 +330,34 @@ function App() {
         warn(
           'The API used its built-in scenario. Verify the saved scenario before relying on clearance times.',
         )
+      else if (note) warn(note)
     } catch (e) {
       warn((e as Error).message)
     } finally {
       wait(false)
     }
   }
-  async function choose(next: Scenario, remote = online) {
+  async function choose(next: Scenario, remote = online, nav = true) {
     scenario(next)
     const config = defaults(next)
     setScope({ region: '', count: Math.min(next.edges.length > LARGE ? 150 : 15, next.edges.length) })
-    change(config)
+    change(config, nav)
+    // Real networks take the Python optimizer several seconds; plan them when asked, not on open.
+    if (BUNDLED.has(next.scenario_id)) return
     await run(next, config, false, remote)
+  }
+  async function openBundled(id: string, nav = true) {
+    wait(true)
+    warn('')
+    try {
+      const [base, found] = await Promise.all([loadBundled(id), loadStorms(id)])
+      setBundledStorms({ base, storms: found })
+      await choose(base, online, nav)
+    } catch (e) {
+      warn((e as Error).message + ' Showing the Manali demo instead.')
+    } finally {
+      wait(false)
+    }
   }
   async function boot(remote: boolean) {
     wait(true)
@@ -273,28 +371,52 @@ function App() {
         await choose(
           data.scenarios.find((x) => x.scenario_id === data.default_scenario_id) ?? data.scenarios[0],
           true,
+          false,
         )
-        if (stressRequested) await choose(stress(), true)
+        if (stressRequested) await choose(stress(), true, false)
         if (data.warning)
           warn('The API is serving the built-in scenario. Saved scenarios are unavailable.')
         load(false)
+        setBooted(true)
         return
       } catch (e) {
         warn((e as Error).message)
       }
     connect(false)
     setList([demo])
-    await choose(stressRequested ? stress() : demo, false)
+    await choose(stressRequested ? stress() : demo, false, false)
     if (remote)
       warn(
         (api.local ? 'Local Python backend unavailable.' : 'API unavailable.') +
           ' Showing the local demo. Changes stay in this browser.',
       )
     load(false)
+    setBooted(true)
   }
   useEffect(() => {
     void boot(!!api.base)
   }, [])
+  useEffect(() => {
+    if (booted && !demoRequested && !stressRequested) void openBundled(landingId, false)
+  }, [booted])
+  // Back and Forward move between pages without reloading.
+  useEffect(() => {
+    const sync = () => {
+      const next = fromPath(location.pathname)
+      setPlaying(false)
+      setTime(0)
+      select('')
+      setView(next)
+      document.title = TITLES[next]
+    }
+    sync()
+    addEventListener('popstate', sync)
+    return () => removeEventListener('popstate', sync)
+  }, [])
+  // /plan needs a plan. If there is none and nothing is running, fall back to the dashboard.
+  useEffect(() => {
+    if (view === 'plan' && !plan && booted && !busy) show('dashboard', true)
+  }, [view, plan, booted, busy])
   useEffect(() => {
     if (!playing) return
     // Advance by elapsed wall-clock time on every frame so the slider and clock glide.
@@ -334,6 +456,31 @@ function App() {
     return { closed, reopened, working, impact: access(s, closed) }
   }, [s, c, plan, strategy, phase, preview])
   const regions = useMemo(() => regionStats(s, closed, impact.served), [s, closed, impact])
+  const bundled = BUNDLED.has(s.scenario_id)
+  const regionLabel = (s.regions ?? []).map((r) => r.name).join(', ')
+  // The storm behind the current closures: an explicit replay, or the scenario's default storm.
+  const activeStorm = s.storm?.end ?? s.meta?.default_storm?.end ?? ''
+  function chooseStorm(end: string) {
+    if (!bundledStorms) return
+    const { base, storms: list } = bundledStorms
+    const storm = list.find((x) => x.end === end)
+    if (!storm || end === base.meta?.default_storm?.end) return void choose(base)
+    void choose(stormScenario(base, storm, base.regions?.map((r) => r.name).join(', ')))
+  }
+  function setPooled(on: boolean) {
+    change(on ? { ...c, byRegion: splitCrews(s, c.closed, c.crews) } : { ...c, byRegion: undefined })
+  }
+  function setRegionCrews(id: string, n: number) {
+    const byRegion = { ...c.byRegion, [id]: n }
+    const crews = Object.values(byRegion).reduce((a, b) => a + b, 0)
+    if (crews < 1) return
+    change({ ...c, byRegion, crews })
+  }
+  function focusVillage(v: { lon: number; lat: number }) {
+    const d = 0.04
+    zoomTo((a) => ({ bounds: [v.lon - d, v.lat - d, v.lon + d, v.lat + d], n: (a?.n ?? 0) + 1 }))
+    document.querySelector('.map-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
   function focusRegion(id: string) {
     const bounds = regionBounds(s, id)
     if (!bounds) return
@@ -368,9 +515,14 @@ function App() {
           fmt(gained(selectedResult, c.hours)),
         ],
         [
-          'Time to full access',
+          selectedResult.metrics.full_access_achieved === false ? 'Access at shift end' : 'Time to full access',
           selectedResult.metrics.full_access_achieved === false
-            ? 'Not reached'
+            ? selectedResult.metrics.reachable_target_pop
+              ? // Not everyone is reached within the shift: say how close the plan gets instead.
+                Math.floor(
+                  (100 * selectedResult.metrics.total_reconnected_pop) / selectedResult.metrics.reachable_target_pop,
+                ) + '% by ' + c.hours + ' h'
+              : 'Not reached'
             : selectedResult.metrics.time_to_full_access_hrs + ' h',
         ],
         ['Crew-hours used', fmt(selectedResult.metrics.total_crew_hours)],
@@ -391,19 +543,25 @@ function App() {
             <img src="/mark.svg" width="42" alt="" />
             Snow Triage
           </button>
-          <nav>
-            <button disabled={busy} aria-current={!preview && !docs ? 'page' : undefined} onClick={dashboard}>
+          <nav aria-label="Pages">
+            <a
+              href={PATHS.dashboard + location.search}
+              aria-current={view === 'dashboard' ? 'page' : undefined}
+              aria-disabled={busy}
+              onClick={(e) => go(e, dashboard)}
+            >
               <LayoutDashboard />
               Dashboard
-            </button>
-            <button
-              aria-current={preview ? 'page' : undefined}
-              disabled={busy}
-              onClick={() => (plan ? review() : void run())}
+            </a>
+            <a
+              href={PATHS.plan + location.search}
+              aria-current={view === 'plan' ? 'page' : undefined}
+              aria-disabled={busy}
+              onClick={(e) => go(e, () => (plan ? review() : void run()))}
             >
               <Route />
               Recovery plan
-            </button>
+            </a>
           </nav>
           <div className="row utilities">
             <button className="mode plain" onClick={() => modal('about')}>
@@ -416,15 +574,16 @@ function App() {
                     : 'API mode'
                 : 'Demo mode'}
             </button>
-            <button
-              className="docs plain"
+            <a
+              className="docs"
+              href={PATHS.docs + location.search}
               aria-current={docs ? 'page' : undefined}
               title="What Snow Triage does and how to use it"
-              onClick={openDocs}
+              onClick={(e) => go(e, openDocs)}
             >
               <BookOpen />
               <span>Docs</span>
-            </button>
+            </a>
             <button className="square" title="Help and data sources" onClick={() => modal('about')}>
               <CircleHelp />
             </button>
@@ -492,25 +651,48 @@ function App() {
                 <small>Scenario</small>
                 <button onClick={() => modal('scenario')} disabled={busy}>
                   <MapPin />
-                  {s.storm
-                    ? s.name
+                  {s.storm && bundled
+                    ? `${s.regions?.length ?? ''} districts · Storm ${stormDate(s.storm)}`
+                    : s.storm
+                    ? 'Manali demo · ' + s.name
                     : s.scenario_id === 'himachal_dec18'
                       ? 'Himachal Pradesh · Dec 18'
                       : s.name}
                   <ChevronDown />
                 </button>
+                {(bundled || s.storm || s.meta?.default_storm) && (
+                  <details className="data-info" ref={infoRef}>
+                    <summary title="What is real and what is simulated" aria-label="Data sources">
+                      <CircleHelp />
+                    </summary>
+                    <div className="data-info-pop">
+                    {bundled && (
+                      <div className="info-block">
+                        <b>Real roads, modelled closures</b> {regionLabel}: roads, villages and hospitals from
+                        OpenStreetMap, populations from WorldPop 2020 (estimates, not census).{' '}
+                        {s.storm || s.meta?.default_storm
+                          ? 'The storm is real ERA5-Land snowfall; which roads close, clearance times and crew needs are simulated.'
+                          : 'The closure set, clearance times and crew needs are assumptions.'}
+                      </div>
+                    )}
+                    {(s.storm ?? s.meta?.default_storm) && (
+                      <div className="info-block storm">
+                        <b>
+                          ERA5-Land storm ending {stormDate((s.storm ?? s.meta?.default_storm)!)} ·{' '}
+                          {(s.storm ?? s.meta?.default_storm)!.mm} mm water equivalent over 72 h
+                        </b>{' '}
+                        {bundled ? regionLabel : 'Manali and Lahaul-Spiti'} · Simulated closures and clearance times
+                      </div>
+                    )}
+                    </div>
+                  </details>
+                )}
               </div>
             </div>
             {s.meta?.synthetic && (
               <div className="storm-caption synthetic">
                 <b>Synthetic statewide network</b> Generated roads, settlements, populations, closures and
                 clearance times for testing the dashboard at state scale. Not real data.
-              </div>
-            )}
-            {s.storm && (
-              <div className="storm-caption">
-                <b>ERA5-Land · {s.storm.mm} mm water equivalent over 72 h</b> Manali and Lahaul-Spiti ·
-                Simulated closures and clearance times
               </div>
             )}
             <div className="cards">
@@ -580,6 +762,18 @@ function App() {
                         <Construction />
                         Road closures
                       </h3>
+                      {bundled && bundledStorms && bundledStorms.base.scenario_id === s.scenario_id && bundledStorms.storms.length > 0 && (
+                        <label className="storm-select">
+                          <span>Storm</span>
+                          <select value={activeStorm} onChange={(e) => chooseStorm(e.target.value)} disabled={busy}>
+                            {bundledStorms.storms.map((x) => (
+                              <option key={x.end} value={x.end}>
+                                {stormDate(x)} · {x.mm} mm · {fmt(x.closed.length)} roads
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       {s.edges.length > LARGE && (
                         <div className="row scope">
                           <label>
@@ -604,7 +798,7 @@ function App() {
                                 value={scope.region}
                                 onChange={(e) => setScope({ ...scope, region: e.target.value })}
                               >
-                                <option value="">Whole state</option>
+                                <option value="">{s.scenario_id === STATEWIDE_ID ? 'Whole state' : 'All districts'}</option>
                                 {s.regions.map((r) => (
                                   <option key={r.id} value={r.id}>
                                     {r.name}
@@ -635,13 +829,44 @@ function App() {
                         </p>
                       )}
                     </div>
-                    <Counter
-                      label="Clearance crews"
-                      value={c.crews}
-                      max={50}
-                      icon={<Users />}
-                      onChange={(crews) => change({ ...c, crews })}
-                    />
+                    {!!s.regions?.length && (
+                      <div className="crew-mode">
+                        <h3>
+                          <Users />
+                          Crew deployment
+                        </h3>
+                        <div className="row crew-mode-row">
+                          <div className="segmented" role="group" aria-label="Crew deployment">
+                            <button aria-pressed={!c.byRegion} onClick={() => setPooled(false)}>
+                              Shared
+                            </button>
+                            <button aria-pressed={!!c.byRegion} onClick={() => setPooled(true)}>
+                              By district
+                            </button>
+                          </div>
+                          {c.byRegion && (
+                            <button className="plain resplit" title="Split crews again by blocked roads" onClick={() => setPooled(true)}>
+                              <RotateCcw />
+                              Re-split
+                            </button>
+                          )}
+                        </div>
+                        <p className="hint">
+                          {c.byRegion
+                            ? `${fmt(c.crews)} crews in total, split by blocked roads. Set each district's crews in the Regions table below; crews never leave their district.`
+                            : 'One pool: any crew can go to any road.'}
+                        </p>
+                      </div>
+                    )}
+                    {!c.byRegion && (
+                      <Counter
+                        label="Clearance crews"
+                        value={c.crews}
+                        max={s.edges.length > LARGE ? 200 : 50}
+                        icon={<Users />}
+                        onChange={(crews) => change({ ...c, crews })}
+                      />
+                    )}
                     <Counter
                       label="Shift duration"
                       value={c.hours}
@@ -652,36 +877,73 @@ function App() {
                     />
                     <button className="primary yellow" disabled={busy} onClick={() => run()}>
                       {busy ? <LoaderCircle /> : <Play fill="currentColor" />}
-                      {busy ? 'Planning…' : 'Run optimization'}
+                      {busy ? `Planning… ${elapsed ? elapsed + ' s' : ''}` : 'Run optimization'}
                       <ArrowRight />
                     </button>
+                    {busy && bundled && (
+                      <p className="hint run-hint">
+                        The Python optimizer takes about 10–30 s on a real network.
+                      </p>
+                    )}
                   </div>
                 </section>
               )}
             </div>
+            {bundled && (
+              <VillageSearch
+                s={s}
+                closed={c.closed}
+                served={impact.served}
+                plan={plan}
+                hours={c.hours}
+                focus={focusVillage}
+              />
+            )}
             {preview && report ? (
-              <Comparison report={report} time={time} />
+              <>
+                {regions.length > 0 && (
+                  <Regions stats={regions} focus={focusRegion} synthetic={s.meta?.synthetic} crews={c.byRegion} />
+                )}
+                <Comparison report={report} time={time} />
+              </>
             ) : (
               <>
                 {regions.length > 0 && (
-                  <Regions stats={regions} focus={focusRegion} synthetic={s.meta?.synthetic} />
+                  <Regions
+                    stats={regions}
+                    focus={focusRegion}
+                    synthetic={s.meta?.synthetic}
+                    crews={c.byRegion}
+                    setCrews={setRegionCrews}
+                  />
                 )}
                 {report ? (
                   <PlanPreview report={report} open={review} />
                 ) : (
                   <section className="panel empty">
-                    {busy
-                      ? 'Calculating both plans…'
-                      : 'Run optimization to compare recovery under the new settings.'}
+                    {busy ? (
+                      <span>
+                        <LoaderCircle className="spin" /> Calculating both plans… {elapsed ? elapsed + ' s' : ''}
+                      </span>
+                    ) : (
+                      <>
+                        <span>No plan yet for these settings. Compare the optimized plan with Highway first.</span>
+                        <button className="primary yellow" onClick={() => run()}>
+                          <Play fill="currentColor" />
+                          Run optimization
+                        </button>
+                      </>
+                    )}
                   </section>
                 )}
-                <Snowfall />
+                {!bundled && <Snowfall />}
               </>
             )}
             <footer>
               <span>Snow Triage · Himachal Pradesh</span>
               <button className="plain" onClick={() => modal('about')}>
-                Simulated estimates · Approximate roads <CircleHelp />
+                {bundled ? 'OpenStreetMap roads · Simulated closures' : 'Simulated estimates · Demo network'}{' '}
+                <CircleHelp />
               </button>
             </footer>
           </>
@@ -690,66 +952,136 @@ function App() {
       </div>
       {dialog === 'scenario' && (
         <Dialog title="Choose scenario" close={() => open('')}>
-          {list.map((item) => (
-            <button
-              className="scenario-option"
-              key={item.scenario_id}
-              onClick={() => {
-                open('')
-                choose(item)
-              }}
-            >
-              <span>
-                {item.name}
-                <p>{item.description}</p>
-              </span>
-              {item === s && <Check />}
-            </button>
-          ))}
-          <h3>Scale testing</h3>
-          <button
-            className="scenario-option synthetic"
-            onClick={() => {
-              open('')
-              choose(stress())
-            }}
-          >
-            <span>
-              Statewide stress test (synthetic)
-              <p>
-                About {fmt(stressSize)} generated settlements across Himachal&apos;s 12 districts. Tests
-                the map, region table and long plans at state scale. Planned in the browser with a fast
-                heuristic, not the Python optimizer. Add <code>?stress=8000</code> to the URL to change
-                the size.
-              </p>
-            </span>
-            {s.scenario_id === SYNTHETIC_ID && <Check />}
-          </button>
-          {stormBase && (
-            <>
-              <h3>Historical storms</h3>
-              <p>
-                72-hour ERA5-Land snowfall totals for Manali and Lahaul-Spiti, in mm of water equivalent.
-                Road closures and durations are simulated.
-              </p>
-              <div className="storm-list">
-                {storms.map((storm) => (
-                  <button
-                    key={storm.end}
-                    aria-pressed={s.storm?.end === storm.end}
-                    onClick={() => {
-                      open('')
-                      choose(stormScenario(stormBase, storm))
-                    }}
-                  >
-                    <span>{stormDate(storm)}</span>
-                    <b>{storm.mm} mm</b>
-                    <span>{storm.closed.length} roads</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+          <div className="scenario-dialog">
+            <section>
+              <h3>Real road networks</h3>
+              <button
+                className="scenario-option"
+                aria-pressed={s.scenario_id === DISTRICTS_ID && !s.storm}
+                onClick={() => {
+                  open('')
+                  void openBundled(DISTRICTS_ID)
+                }}
+              >
+                <span>
+                  Kullu, Lahaul and Spiti, Kinnaur and Shimla
+                  <p>
+                    4,585 OpenStreetMap roads, 5,164 settlements, 80 hospitals. WorldPop populations and real
+                    ERA5-Land storms; closures and clearance times are simulated.
+                  </p>
+                </span>
+                {s.scenario_id === DISTRICTS_ID && !s.storm && <Check />}
+              </button>
+              <button
+                className="scenario-option"
+                aria-pressed={s.scenario_id === STATEWIDE_ID}
+                onClick={() => {
+                  open('')
+                  void openBundled(STATEWIDE_ID)
+                }}
+              >
+                <span>
+                  All 12 districts <em className="tag">Preview</em>
+                  <p>About 19,000 roads and 13,000 settlements. Illustrative closures, not storm-modelled yet.</p>
+                </span>
+                {s.scenario_id === STATEWIDE_ID && <Check />}
+              </button>
+            </section>
+            {bundledStorms && bundledStorms.storms.length > 0 && (
+              <section>
+                <h3>Historical storms</h3>
+                <p className="hint">
+                  Real 72-hour ERA5-Land snowfall on the 4-district network. Which roads close is simulated. Big
+                  storms take the optimizer up to about 30 s.
+                </p>
+                <div className="storm-list">
+                  {bundledStorms.storms.map((storm) => {
+                    const active =
+                      bundledStorms.base.scenario_id === s.scenario_id &&
+                      (s.storm ? s.storm.end === storm.end : s.meta?.default_storm?.end === storm.end)
+                    return (
+                      <button
+                        key={storm.end}
+                        aria-pressed={active}
+                        onClick={() => {
+                          open('')
+                          void choose(
+                            stormScenario(
+                              bundledStorms.base,
+                              storm,
+                              bundledStorms.base.regions?.map((r) => r.name).join(', '),
+                            ),
+                          )
+                        }}
+                      >
+                        <span>{stormDate(storm)}</span>
+                        <b>{storm.mm} mm</b>
+                        <span>{fmt(storm.closed.length)} roads</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+            <section>
+              <h3>Manali demo</h3>
+              {list.map((item) => (
+                <button
+                  className="scenario-option"
+                  key={item.scenario_id}
+                  aria-pressed={item === s}
+                  onClick={() => {
+                    open('')
+                    choose(item)
+                  }}
+                >
+                  <span>
+                    {item.name}
+                    <p>{item.description}</p>
+                  </span>
+                  {item === s && <Check />}
+                </button>
+              ))}
+              {stormBase && (
+                <div className="storm-list">
+                  {storms.map((storm) => (
+                    <button
+                      key={storm.end}
+                      aria-pressed={!BUNDLED.has(s.scenario_id) && s.storm?.end === storm.end}
+                      onClick={() => {
+                        open('')
+                        choose(stormScenario(stormBase, storm))
+                      }}
+                    >
+                      <span>{stormDate(storm)}</span>
+                      <b>{storm.mm} mm</b>
+                      <span>{storm.closed.length} roads</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+            <section>
+              <h3>Scale testing</h3>
+              <button
+                className="scenario-option synthetic"
+                aria-pressed={s.scenario_id === SYNTHETIC_ID}
+                onClick={() => {
+                  open('')
+                  choose(stress())
+                }}
+              >
+                <span>
+                  Synthetic stress test
+                  <p>
+                    About {fmt(stressSize)} generated settlements. Everything but the district names is generated;
+                    planned in the browser. Use <code>?stress=8000</code> to change the size.
+                  </p>
+                </span>
+                {s.scenario_id === SYNTHETIC_ID && <Check />}
+              </button>
+            </section>
+          </div>
           <p>Selecting a scenario reloads its default settings and road closures.</p>
           {api.base && (
             <button
@@ -814,11 +1146,12 @@ function App() {
             road.
           </p>
           <p>
-            For human review only. The demo uses approximate roads, simulated populations, crew
-            requirements and clearance times. The map shows schematic connections, not driving routes.
+            For human review only. The demo uses simulated populations, crew requirements and clearance
+            times. Demo roads follow their real routes from OpenStreetMap, but place markers are
+            approximate, so a short link joins a marker that sits off the mapped road.
           </p>
           <p>
-            Base geography ©{' '}
+            Base geography and demo road routes ©{' '}
             <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.{' '}
             <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen Terrain Tiles</a> · Global
             GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.

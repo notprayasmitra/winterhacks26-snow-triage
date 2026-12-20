@@ -84,6 +84,9 @@ function network(s: Scenario, closed: Set<string>) {
   for (const e of s.edges) if (!closed.has(e.id)) uf.union(e.u, e.v)
   return uf
 }
+// District crew pools: with c.byRegion each road can only use its own district's crews.
+const poolOf = (c: Settings, e: Road) => (c.byRegion ? (e.region ?? '') : '')
+const capacity = (c: Settings, pool: string) => (c.byRegion ? (c.byRegion[pool] ?? 0) : c.crews)
 function schedule(s: Scenario, c: Settings, strategy: Strategy) {
   const closed = new Set(c.closed)
   const target = network(s, new Set()).connected
@@ -98,9 +101,11 @@ function schedule(s: Scenario, c: Settings, strategy: Strategy) {
         b.length_m - a.length_m ||
         a.id.localeCompare(b.id),
     )
-    .map((e) => job(e, c.crews))
-  const pending = new Set(jobs.map((j) => j.e.id))
-  const running: (Step & { u: string; v: string; applied?: boolean })[] = []
+    .filter((e) => capacity(c, poolOf(c, e)) > 0)
+    .map((e) => ({ ...job(e, capacity(c, poolOf(c, e))), pool: poolOf(c, e) }))
+  // Roads in districts without crews are never started; they stay deferred.
+  const pending = new Set(s.edges.filter((e) => closed.has(e.id)).map((e) => e.id))
+  const running: (Step & { u: string; v: string; pool: string; applied?: boolean })[] = []
   let now = 0
   while (pending.size) {
     // Apply roads finished by now, in completion order.
@@ -110,19 +115,22 @@ function schedule(s: Scenario, c: Settings, strategy: Strategy) {
     }
     if (strategy === 'optimized' && uf.connected >= target) break
     const active = running.filter((t) => t.end_hour > now)
-    const free = c.crews - active.reduce((n, t) => n + t.crews_used, 0)
+    const busy = new Map<string, number>()
+    for (const t of active) busy.set(t.pool, (busy.get(t.pool) ?? 0) + t.crews_used)
+    const free = (pool: string) => capacity(c, pool) - (busy.get(pool) ?? 0)
     let next: (typeof jobs)[number] | undefined,
       why = ''
     if (strategy === 'baseline') {
-      const first = jobs.find((j) => pending.has(j.e.id) && now + j.hours <= c.hours)
-      if (first && first.used <= free) {
-        next = first
-        why = 'Highest road class first'
-      }
+      // Each pool works down its own highway-first queue and waits for crews for its head of line.
+      const heads = new Map<string, (typeof jobs)[number]>()
+      for (const j of jobs)
+        if (pending.has(j.e.id) && now + j.hours <= c.hours && !heads.has(j.pool)) heads.set(j.pool, j)
+      next = [...heads.values()].find((j) => j.used <= free(j.pool))
+      if (next) why = 'Highest road class first'
     } else {
       let best = 0
       for (const j of jobs) {
-        if (!pending.has(j.e.id) || j.used > free || now + j.hours > c.hours) continue
+        if (!pending.has(j.e.id) || j.used > free(j.pool) || now + j.hours > c.hours) continue
         const { gain, waiting } = uf.gain(j.e.u, j.e.v)
         // Immediate gain dominates; a small share of the waiting population rewards roads that
         // open a path toward isolated settlements (a cheap stand-in for the optimizer's lookahead).
@@ -154,6 +162,7 @@ function schedule(s: Scenario, c: Settings, strategy: Strategy) {
       reason: why,
       u: next.e.u,
       v: next.e.v,
+      pool: next.pool,
     })
   }
   // Replay the schedule from the initial state to attribute reconnections to steps.
@@ -162,7 +171,7 @@ function schedule(s: Scenario, c: Settings, strategy: Strategy) {
     total = 0
   const steps: Step[] = running
     .sort((a, b) => a.end_hour - b.end_hour || a.start_hour - b.start_hour || a.road_id.localeCompare(b.road_id))
-    .map(({ u, v, applied: _, ...t }, i) => {
+    .map(({ u, v, applied: _, pool: __, ...t }, i) => {
       const before = replay.connected
       const restored = replay.union(u, v)
       total += (t.end_hour - t.start_hour) * t.crews_used
@@ -201,6 +210,7 @@ export function fastPlan(s: Scenario, c: Settings): Plan {
     meta: {
       engine: 'browser_fast',
       assumptions: [
+        ...(c.byRegion ? ['Crews work only in their own district (district crew pools).'] : []),
         'Large-network browser heuristic: greedy people reconnected per crew-hour on a union-find of the open network. Not the Python optimizer.',
         ...(s.meta?.synthetic
           ? ['Synthetic statewide network: roads, settlements, populations, closures and clearance times are all generated.']
@@ -208,4 +218,26 @@ export function fastPlan(s: Scenario, c: Settings): Plan {
       ],
     },
   }
+}
+
+// Hour at which each village (by id) regains access to a hospital and a supply centre under a plan:
+// 0 if it never lost it, undefined if it is still cut off at the end.
+export function reconnectHours(s: Scenario, closed: string[], steps: Step[]) {
+  const roads = new Map(s.edges.map((e) => [e.id, e]))
+  const uf = new Components(s)
+  const shut = new Set(closed)
+  for (const e of s.edges) if (!shut.has(e.id)) uf.union(e.u, e.v)
+  const byNode = new Map<string, string[]>()
+  for (const v of s.villages) byNode.set(v.node, [...(byNode.get(v.node) ?? []), v.id])
+  const hours = new Map<string, number>()
+  const mark = (h: number) => {
+    for (const [node, ids] of byNode)
+      if (uf.served(uf.find(node))) for (const id of ids) if (!hours.has(id)) hours.set(id, h)
+  }
+  mark(0)
+  for (const t of [...steps].sort((a, b) => a.end_hour - b.end_hour)) {
+    const e = roads.get(t.road_id)
+    if (e && uf.union(e.u, e.v).length) mark(t.end_hour)
+  }
+  return hours
 }

@@ -65,6 +65,7 @@ def _call_external_optimizer(
     closed_road_ids: list[str],
     crews: int,
     shift_hours: float,
+    crews_by_region: dict[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """Invoke Krrish's optimizer.run_plan if implemented and compatible."""
     try:
@@ -81,6 +82,8 @@ def _call_external_optimizer(
             kwargs["crews"] = crews
         if "shift_hours" in params:
             kwargs["shift_hours"] = shift_hours
+        if crews_by_region and "crews_by_region" in params:
+            kwargs["crews_by_region"] = crews_by_region
 
         result = (
             run_plan_fn(**kwargs)
@@ -524,8 +527,25 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             {"error": "'crews' must be an integer and 'shift_hours' must be numeric."},
         )
 
-    if crews < 1 or crews > 50:
-        return json_response(400, {"error": "'crews' must be between 1 and 50."})
+    # Statewide plans with district crew pools need more crews than the small demo.
+    if crews < 1 or crews > 500:
+        return json_response(400, {"error": "'crews' must be between 1 and 500."})
+    crews_by_region = body.get("crews_by_region")
+    if crews_by_region is not None:
+        if (
+            not isinstance(crews_by_region, dict)
+            or not crews_by_region
+            or any(
+                not isinstance(k, str) or type(v) is not int or not 0 <= v <= 200
+                for k, v in crews_by_region.items()
+            )
+            or not 1 <= sum(crews_by_region.values()) <= 500
+        ):
+            return json_response(
+                400,
+                {"error": "crews_by_region must map district IDs to 0-200 crews (total 1-500)."},
+            )
+        crews = sum(crews_by_region.values())
     if shift_hours <= 0 or shift_hours > 168:
         return json_response(400, {"error": "'shift_hours' must be between 0 and 168."})
 
@@ -555,7 +575,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     external_run_plan = _try_import_optimizer()
     if external_run_plan is not None:
         external_result = _call_external_optimizer(
-            external_run_plan, scenario, closed_road_ids, crews, shift_hours
+            external_run_plan, scenario, closed_road_ids, crews, shift_hours, crews_by_region
         )
         if external_result is not None:
             meta = external_result.setdefault("meta", {})

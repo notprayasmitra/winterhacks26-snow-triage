@@ -15,7 +15,7 @@ Keep this file updated when you add or move things.
 | `uv.lock` | Locked dependency versions (commit it) |
 | `.python-version` | Pins Python 3.12 for uv |
 | `.pre-commit-config.yaml` | Pre-commit hooks: ruff, whitespace, large-file and private-key checks |
-| `.gitignore` | Excludes `data/raw`, `data/processed`, `.env`, `.aws`, `node_modules`, `.aws-sam`, `cdk.out` |
+| `.gitignore` | Excludes `data/raw`, `data/processed`, `web/public/scenarios`, `.env`, `.aws`, `node_modules`, `.aws-sam`, `cdk.out` |
 | `.env.example` | Template of environment variables. Copy to `.env`; never commit real values |
 | `amplify.yml` | Root AWS Amplify Hosting build spec (`web/` build with Node 22, artifact `web/dist`) |
 | `.github/workflows/deploy-amplify.yml` | GitHub Actions CI/CD workflow deploying `web/dist` to Amplify (`dlmckian1dwdo`) on `main` pushes |
@@ -30,16 +30,17 @@ Keep this file updated when you add or move things.
 |---|---|
 | `data/regions/` | GeoJSON region masks named in `regions.yaml`. Currently approximate hand-drawn polygons from `network/make_masks.py`; replaceable with FAO GAUL. Committed; small |
 | `data/raw/` | Downloaded inputs. Gitignored except `data/raw/snowfall/*.csv` (ERA5-Land 6-hourly region means, committed so teammates need no Earth Engine access) |
+| `data/scenarios/` | Built scenarios too large for DynamoDB, as `<id>.json.gz`: `hp_districts` (landing scenario: the districts with a `boundary` in `config/regions.yaml`, 0.31 MB), `himachal_statewide` (all 12 districts, 0.99 MB), and `<id>_storms.json.gz` (replayed ERA5-Land storms). Committed; read by `backend/handlers/common.py` and copied to `web/public/scenarios` by `web/scripts/copy-scenarios.mjs` |
 | `data/processed/` | Derived and cached artefacts such as built graphs and scenario files. Gitignored, regenerable |
 
 ## Code
 | Path | Purpose | Milestone |
 |---|---|---|
-| `network/` | `make_masks.py` generates approximate region masks. Also: build and cache the road graph per region from OSM (OSMnx). Adds villages, hospitals and supply centres, with synthetic ones where OSM tags are sparse (flagged) | 2 |
+| `network/` | `make_masks.py` generates approximate region masks. Also: build and cache the road graph per region from OSM (OSMnx). Adds villages, hospitals and supply centres, with synthetic ones where OSM tags are sparse (flagged). `from_extract.py` builds the district scenario (`--scope config`, default) or whole-state scenario (`--scope state`) from a local Geofabrik extract (no Overpass), with WorldPop populations and Terrarium road elevations | 2 |
 | `optimizer/` | Core algorithm, pure Python, no AWS imports. `network.py` (scenario to contracted graph), `access.py` (who reaches a hospital + supply), `policies.py` (baselines; greedy gain per crew-hour with lookahead bundles), `schedule.py` (crew simulation, metrics), `planner.py` (`run_plan`, called by `/plan`) | 3 |
-| `simulation/` | `snowfall.py` (ERA5 series, storm catalogue), `scenarios.py` (closures and clearance times from storm size and altitude: assumptions), `compare.py` (baseline vs optimised table, CSV), `plot.py` (`docs/img/comparison.png`) | 4 |
+| `simulation/` | `snowfall.py` (ERA5 series, storm catalogue), `scenarios.py` (closures and clearance times from storm size and altitude: assumptions), `compare.py` (baseline vs optimised table, CSV), `plot.py` (`docs/img/comparison.png`), `statewide.py` (replays real ERA5-Land storms on an OSM scenario with an assumed snowline; writes `<id>_storms.json.gz` and can set the default closure set) | 4 |
 | `backend/` | AWS SAM app (`template.yaml`, `requirements.txt`, `architecture.md`) and Python 3.12 Lambdas in `backend/handlers/` (`plan.py`, `scenarios.py`, `parse_bulletin.py`, `common.py`, `default_scenario.py`). `layers/optimizer/Makefile` packages `optimizer/` as a Lambda layer; `events/` holds sample events for `sam local invoke` | 5, 7, 8 |
-| `web/` | React + Vite + TypeScript dashboard. `src/` contains the map, controls, recovery comparison, snowfall history, API client and demo. State-scale pieces: `mapLayers.ts` (MapLibre GPU layers used above 400 roads), `Regions.tsx` (district triage table), `synthetic.ts` (generated statewide stress-test network, labelled synthetic), `fastplan.ts` (fast browser heuristic planner for large offline networks). `local_api.py` connects Vite to local Python handlers. `export_storms.py` generates `src/storms.json` from the simulation package. `public/` holds the logo and terrain, and `tests/` checks the frontend against the handlers. See `web/README.md` for Amplify setup. | 6 |
+| `web/` | React + Vite + TypeScript dashboard. `src/` contains the map, controls, recovery comparison, snowfall history, API client and demo. State-scale pieces: `mapLayers.ts` (MapLibre GPU layers used above 400 roads), `Regions.tsx` (district triage table, per-district crew inputs), `VillageSearch.tsx` (find a settlement, its status and when each plan reconnects it), `statewide.ts` (loads bundled gzip scenarios and storms), `Docs.tsx` (in-app guide: purpose, goals, inspiration, how to operate), `roadGeometry.json` (real OpenStreetMap routes for the 22 demo roads, generated by `scripts/road_geometry.py`), `synthetic.ts` (generated statewide stress-test network, labelled synthetic), `fastplan.ts` (fast browser heuristic planner for large offline networks). `local_api.py` connects Vite to local Python handlers. `export_storms.py` generates `src/storms.json` from the simulation package. `public/` holds the logo and terrain, and `tests/` checks the frontend against the handlers. See `web/README.md` for Amplify setup. | 6 |
 | `tests/` | pytest suite: optimiser (incl. "minor road beats highway"), simulation, backend, Earth Engine helpers; `fixtures/bulletins/` holds illustrative report texts with expected extractions | all |
 
 ## Other

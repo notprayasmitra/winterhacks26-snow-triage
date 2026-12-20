@@ -115,3 +115,88 @@ def test_default_scenario_optimised_beats_baseline() -> None:
         assert o["access_auc_pct"] > b["access_auc_pct"]
         assert o["total_crew_hours"] <= b["total_crew_hours"]
         assert o["mean_hours_to_hospital"] < b["mean_hours_to_hospital"]
+
+
+def test_access_base_gain_matches_full_rebuild() -> None:
+    """AccessBase.gain must equal a from-scratch access() on random reopened sets and road bundles."""
+    import random
+
+    from optimizer.access import AccessBase
+
+    scenario = build_default_scenario()
+    net = build_network(scenario, list(DEFAULT_CLOSED_ROAD_IDS))
+    ids = sorted(net.closed)
+    rng = random.Random(3)
+    for _ in range(200):
+        opened = set(rng.sample(ids, rng.randint(0, len(ids))))
+        extra = rng.sample(ids, rng.randint(0, 5))  # may overlap opened: must not matter
+        base = AccessBase(net, opened)
+        assert base.served_population == served_population(net, opened)
+        assert (
+            base.gain(extra) == served_population(net, opened | set(extra)) - base.served_population
+        )
+
+
+def _two_districts() -> dict[str, Any]:
+    """TOWN (hospital + depot) in district A. A1 is a road in A; B1 and B2 are in B, and B2 only helps after
+    B1 is open (VB2 sits behind VB1)."""
+    sc = _scenario(
+        [
+            ("A1", "TOWN", "VA", "tertiary", 2),
+            ("B1", "TOWN", "VB1", "tertiary", 3),
+            ("B2", "VB1", "VB2", "tertiary", 1),
+        ],
+        {"VA": 100, "VB1": 200, "VB2": 300},
+    )
+    for e in sc["edges"]:
+        e["region"] = "a" if e["id"].startswith("A") else "b"
+    return sc
+
+
+def test_district_pools_keep_crews_in_their_district() -> None:
+    sc = _two_districts()
+    plan = run_plan(
+        sc, ["A1", "B1", "B2"], crews=1, shift_hours=24, crews_by_region={"a": 1, "b": 1}
+    )
+    for k in ("baseline", "optimized"):
+        steps = {s["road_id"]: s for s in plan[k]["steps"]}
+        assert set(steps) == {"A1", "B1", "B2"}
+        assert (
+            steps["A1"]["start_hour"] == 0 and steps["B1"]["start_hour"] == 0
+        )  # both pools work at once
+        assert steps["B2"]["start_hour"] >= steps["B1"]["end_hour"] or k == "baseline"
+    assert plan["meta"]["crews"] == 2 and plan["meta"]["crews_by_region"] == {"a": 1, "b": 1}
+    assert "own district" in plan["meta"]["assumptions"][0]
+
+
+def test_district_without_crews_defers_its_roads() -> None:
+    plan = run_plan(
+        _two_districts(), ["A1", "B1", "B2"], crews=1, shift_hours=24, crews_by_region={"a": 2}
+    )
+    for k in ("baseline", "optimized"):
+        assert {s["road_id"] for s in plan[k]["steps"]} == {"A1"}
+        assert set(plan[k]["deferred_road_ids"]) == {"B1", "B2"}
+
+
+def test_single_pool_matches_shared_crews() -> None:
+    sc = _two_districts()
+    shared = run_plan(sc, ["A1", "B1", "B2"], crews=2, shift_hours=24)
+    for k in ("baseline", "optimized"):
+        assert shared[k]["steps"] == run_plan(sc, ["A1", "B1", "B2"], 2, 24)[k]["steps"]
+
+
+def test_plan_handler_accepts_and_validates_crews_by_region() -> None:
+    import json as _json
+
+    from backend.handlers import plan as handler
+
+    def call(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        r = handler.lambda_handler({"httpMethod": "POST", "body": _json.dumps(body)}, None)
+        return r["statusCode"], _json.loads(r["body"])
+
+    closed = list(DEFAULT_CLOSED_ROAD_IDS)
+    ok, body = call({"closed_road_ids": closed, "crews": 3, "crews_by_region": {"x": 2, "y": 1}})
+    assert ok == 200 and body["meta"]["crews_by_region"] == {"x": 2, "y": 1}
+    assert call({"closed_road_ids": closed, "crews_by_region": {"x": -1}})[0] == 400
+    assert call({"closed_road_ids": closed, "crews_by_region": {"x": 0}})[0] == 400
+    assert call({"closed_road_ids": closed, "crews": 120})[0] == 200

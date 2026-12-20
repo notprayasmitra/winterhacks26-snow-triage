@@ -1,0 +1,46 @@
+import type { Scenario, Storm } from './model'
+
+export const STATEWIDE_ID = 'himachal_statewide'
+// Real OSM roads for the districts listed in config/regions.yaml (network/from_extract.py), with WorldPop
+// populations, road elevations and replayed ERA5-Land storms (simulation/statewide.py). The landing scenario.
+export const DISTRICTS_ID = 'hp_districts'
+// Scenarios built from the OSM extract carry real roads and places; everything else in them is assumed.
+export const BUNDLED = new Set([STATEWIDE_ID, DISTRICTS_ID])
+
+// Too big for DynamoDB (400 KB items) and the Lambda response limit, so these ship as static gzip
+// files and are copied into public/ by scripts/copy-scenarios.mjs.
+async function gunzipJson(path: string): Promise<unknown> {
+  let res: Response
+  try {
+    res = await fetch(path)
+  } catch {
+    throw new Error('Could not download the road network. Check the connection.')
+  }
+  if (!res.ok) throw new Error('The road network file is not available on this server (' + path + ').')
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  // Some servers decompress for the browser, others send the raw .gz bytes.
+  const gzipped = bytes[0] === 0x1f && bytes[1] === 0x8b
+  const text = gzipped
+    ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    : new TextDecoder().decode(bytes)
+  return JSON.parse(text)
+}
+
+export async function loadBundled(id: string): Promise<Scenario> {
+  const data = (await gunzipJson(`/scenarios/${id}.json.gz`)) as Scenario
+  if (!data.edges?.length || !data.nodes)
+    throw new Error('The road network file is not in the expected format.')
+  return data
+}
+
+export const loadStatewide = () => loadBundled(STATEWIDE_ID)
+
+// Replayed storms for a bundled scenario; empty if the file is missing.
+export async function loadStorms(id: string): Promise<Storm[]> {
+  try {
+    const data = (await gunzipJson(`/scenarios/${id}_storms.json.gz`)) as Storm[]
+    return Array.isArray(data) ? data.filter((s) => s.end && Array.isArray(s.closed)) : []
+  } catch {
+    return []
+  }
+}

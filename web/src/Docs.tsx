@@ -1,11 +1,15 @@
 import {
   ArrowRight,
-  BookOpen,
+  ClipboardCheck,
+  Construction,
+  Timer,
+  UsersRound,
   Compass,
   Flag,
   Lightbulb,
   MousePointerClick,
   ShieldAlert,
+  Settings2,
   Target,
 } from 'lucide-react'
 
@@ -13,23 +17,23 @@ import {
 const steps = [
   [
     'Pick a scenario',
-    'Use the scenario button at the top of the Dashboard. The built-in one is Himachal Pradesh on 18 December. Historical storms replay real snowfall sizes with simulated closures.',
+    'The app opens on the real road network of Kullu, Lahaul and Spiti, Kinnaur and Shimla, closed by the 2 Feb 2024 storm. Use the Storm menu in Scenario controls to replay another real storm, or the scenario button for all 12 districts and the small Manali demo (or add ?demo to the URL). The ? next to the scenario button says what is real and what is simulated.',
   ],
   [
     'Mark which roads are blocked',
-    'Click a road on the map and choose Block road or Reopen road. You can also use Close random to try a quick example, or Clear all to start from open roads.',
+    'Click a road on the map and choose Block road or Reopen road, or find one by name or district in Roads. You can also use Close random (optionally in one district) or Clear all to start from open roads.',
   ],
   [
     'Set your crews and shift',
-    'Choose how many clearance crews you have and how many hours they can work. These two numbers change the plan a lot.',
+    'Choose how many clearance crews you have and how many hours they can work. Pick By district to keep crews in their own district and set each district\'s crews in the Regions table.',
   ],
   [
     'Run optimization',
-    'Press Run optimization. Snow Triage works out two plans: the usual "highway first" approach, and an optimized plan that aims to reconnect the most people for each crew-hour.',
+    'Press Run optimization. Snow Triage works out two plans: the usual "highway first" approach, and an optimized plan that aims to reconnect the most people for each crew-hour. On a real network the Python optimizer takes about 10 to 30 seconds; the button counts the seconds.',
   ],
   [
     'Review the recovery plan',
-    'Open Recovery plan. Switch between the two strategies, press play or drag the slider, and watch roads turn from red (blocked) to amber (being cleared) to green (restored). Click a step to see why it was chosen.',
+    'Open Recovery plan. Switch between the two strategies, press play or drag the slider, and watch roads turn from red (blocked) to amber (being cleared) to green (restored). Click a step to see why it was chosen. The Regions table shows each district as the plan plays, and Find a village tells you when a settlement gets its road back under each plan.',
   ],
   [
     'Compare and export',
@@ -66,6 +70,14 @@ const terms = [
     'A blocked road the plan chose not to clear: either it is not needed to restore access, or the shift ends first.',
   ],
   [
+    'District crew pools',
+    'With By district, each district keeps its own crews and they never cross into another district. A district with no crews has all its blocked roads deferred.',
+  ],
+  [
+    'Access at shift end',
+    'Shown instead of a time when a plan cannot reconnect everyone within the shift: the share of people who can reach both services when the shift ends.',
+  ],
+  [
     'Full access',
     'Every settlement can reach both a hospital and a supply centre. A plan can reach this without clearing every road.',
   ],
@@ -77,27 +89,39 @@ const modes = [
   ['API mode', 'The plan is calculated by the deployed cloud backend.'],
 ] as const
 
+// Same card strip as the Dashboard and Recovery plan, summarising the project at a glance.
+const facts = [
+  ['The question', 'Which road first?', Construction],
+  ['Who it helps', 'Clearance planners', UsersRound],
+  ['It measures', 'People per crew\u2011hour', Timer],
+  ['It gives you', 'A plan to review', ClipboardCheck],
+] as const
+
 export function Docs({ back }: { back: () => void }) {
   return (
-    <article className="docs">
+    <article className="docs-page">
       <div className="intro">
         <div className="title">
           <h1>Docs</h1>
           <p className="lede">
-            <small>What Snow Triage is, why it exists and how to use it</small>
+            <small>What Snow Triage is · Why it exists · How to use it</small>
           </p>
         </div>
       </div>
 
-      <section className="panel docs-hero">
-        <BookOpen aria-hidden="true" />
-        <p>
-          <strong>Which snowed-in road should we clear first?</strong> When snow closes many roads and
-          there are only a few crews, the order of the work decides how quickly villages get back to a
-          hospital and to food and supplies. Snow Triage suggests that order, shows its reasoning and
-          compares it with the usual approach. It helps people decide. It does not make the decision.
-        </p>
-      </section>
+      <div className="cards">
+        {facts.map(([label, value, Icon]) => (
+          <div className="stat panel" key={label}>
+            <div>
+              <small>{label}</small>
+              <strong>{value}</strong>
+            </div>
+            <span className="stat-icon" aria-hidden="true">
+              <Icon />
+            </span>
+          </div>
+        ))}
+      </div>
 
       <div className="docs-grid">
         <section className="panel">
@@ -108,6 +132,11 @@ export function Docs({ back }: { back: () => void }) {
             </h2>
           </div>
           <div className="docs-body">
+            <p>
+              When snow closes many roads and there are only a few crews, the order of the work decides
+              how quickly villages get back to a hospital and to supplies. Snow Triage suggests that
+              order, explains it and compares it with the usual approach. People make the decision.
+            </p>
             <ul>
               <li>
                 <b>Reconnect the most people, fastest.</b> Every possible next road is scored by how
@@ -201,7 +230,9 @@ export function Docs({ back }: { back: () => void }) {
             ))}
           </dl>
           <p className="docs-note">
-            Roads are drawn as simple connections between places, not exact driving routes.
+            Demo roads follow their real routes (OpenStreetMap). Place markers are approximate, so a
+            short straight link joins a marker that sits off the road. The stress test keeps straight
+            lines.
           </p>
         </section>
 
@@ -227,7 +258,7 @@ export function Docs({ back }: { back: () => void }) {
         <section className="panel">
           <div className="panel-head">
             <h2>
-              <Target />
+              <Settings2 />
               Modes
             </h2>
           </div>
@@ -255,12 +286,19 @@ export function Docs({ back }: { back: () => void }) {
           <div className="docs-body">
             <ul>
               <li>
-                <b>Real:</b> snowfall totals (ERA5-Land reanalysis), road corridor names and approximate
-                geography.
+                <b>Real:</b> snowfall totals and storm dates (ERA5-Land reanalysis); on the district and
+                statewide networks, the roads, settlements, hospitals and shops (OpenStreetMap), district
+                boundaries (geoBoundaries) and road elevations (Mapzen Terrain Tiles).
               </li>
               <li>
-                <b>Simulated assumptions:</b> village populations, which roads close, how long each takes
-                to clear, and the number of crews.
+                <b>Estimated:</b> village populations on the OSM networks (WorldPop 2020 1 km grid split to
+                the nearest settlement, not census counts).
+              </li>
+              <li>
+                <b>Simulated assumptions:</b> which roads a storm closes (from road elevation, with an
+                assumed snowline), how long each takes to clear, crews needed per road, the number of
+                crews, depots in districts without an OSM supply centre, and all populations in the Manali
+                demo.
               </li>
               <li>
                 <b>Synthetic:</b> the statewide stress-test network is entirely generated, apart from the

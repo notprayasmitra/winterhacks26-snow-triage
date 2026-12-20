@@ -13,11 +13,20 @@ export type Road = {
   crews_required?: number
   last_bulletin_reason?: string
   region?: string
+  // Intermediate road-shape points (lon, lat) between nodes u and v. Optional; straight line if absent.
+  path?: [number, number][]
 }
 // Optional grouping for state-scale scenarios (districts or sub-regions). Roads and places opt in
 // through their `region` field; scenarios without regions behave exactly as before.
 export type Region = { id: string; name: string; parent?: string }
-export type Storm = { end: string; mm: number; closed: string[]; hours: Record<string, number> }
+export type Storm = {
+  end: string
+  mm: number
+  closed: string[]
+  hours: Record<string, number>
+  winter?: string
+  mm_by_series?: Record<string, number>
+}
 export type Scenario = {
   storm?: Storm
   durationOverrides?: Record<string, number>
@@ -33,12 +42,22 @@ export type Scenario = {
   hospitals: Place[]
   supply: Place[]
   regions?: Region[]
-  meta?: { is_simulated?: boolean; synthetic?: boolean }
+  meta?: {
+    is_simulated?: boolean
+    synthetic?: boolean
+    source?: string
+    notes?: string[]
+    assumptions?: string[]
+    // The real storm whose simulated closures are the scenario's default set.
+    default_storm?: { end: string; mm: number }
+  }
 }
 // Above this many roads the map draws with GPU layers and the browser planner uses its
 // fast heuristic instead of the exhaustive demo simulator.
 export const LARGE = 400
-export type Settings = { closed: string[]; crews: number; hours: number }
+// byRegion: crews per district (district crew pools). When set, crews = its sum and crews stay in their
+// own district. Absent: one shared pool.
+export type Settings = { closed: string[]; crews: number; hours: number; byRegion?: Record<string, number> }
 export type Step = {
   step: number
   road_id: string
@@ -108,7 +127,10 @@ export type Bulletin = {
   model_id?: string
 }
 export const fmt = (n: number) => n.toLocaleString('en-IN')
-export const roadName = (e: Road) => e.name || e.ref || e.id
+// Unnamed OSM roads read as their class ("Unnamed tertiary road") rather than repeating the id.
+export const roadName = (e: Road) =>
+  e.name || e.ref || (e.highway ? 'Unnamed ' + e.highway + ' road' : e.id)
+export const regionName = (s: Scenario, id?: string) => s.regions?.find((r) => r.id === id)?.name ?? ''
 export const defaults = (s: Scenario): Settings => ({
   closed:
     s.storm?.closed ??
@@ -298,7 +320,7 @@ export function applyBulletin(s: Scenario, b: Bulletin): Scenario {
   }
 }
 
-export function stormDate(storm: Storm) {
+export function stormDate(storm: Pick<Storm, 'end'>) {
   return new Date(storm.end).toLocaleDateString('en-GB', {
     timeZone: 'UTC',
     day: 'numeric',
@@ -307,19 +329,20 @@ export function stormDate(storm: Storm) {
   })
 }
 
-export function stormScenario(base: Scenario, storm: Storm): Scenario {
+export function stormScenario(base: Scenario, storm: Storm, where = 'Manali and Lahaul-Spiti'): Scenario {
+  const closedSet = new Set(storm.closed)
   return {
     ...base,
     storm,
     name: 'Storm · ' + stormDate(storm),
-    description: 'Manali and Lahaul-Spiti · ' + storm.mm + ' mm water equivalent in 72 h',
+    description: where + ' · ' + storm.mm + ' mm water equivalent in 72 h',
     default_closed_road_ids: storm.closed,
     default_shift_hours: 72,
     durationOverrides: storm.hours,
     edges: base.edges.map((e) => ({
       ...e,
-      status: storm.closed.includes(e.id) ? 'blocked' : 'open',
-      clearance_hours: storm.hours[e.id],
+      status: closedSet.has(e.id) ? 'blocked' : 'open',
+      clearance_hours: storm.hours[e.id] ?? e.clearance_hours,
       last_bulletin_reason: undefined,
     })),
   }

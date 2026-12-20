@@ -123,6 +123,10 @@ Resources:
       Description: Computes baseline (highway-first) vs optimized snow road recovery plans.
       CodeUri: .
       Handler: handlers.plan.lambda_handler
+      # The statewide scenario (~19k roads) takes ~15 s of CPU on a laptop; 1769 MB is one full vCPU.
+      # API Gateway's default 29 s integration timeout still applies unless the quota is raised.
+      Timeout: 60
+      MemorySize: 1769
       Layers:
         - !Ref OptimizerLayer
       Policies:

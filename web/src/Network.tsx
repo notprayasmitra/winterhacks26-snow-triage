@@ -11,14 +11,18 @@ import {
   X,
   Check,
   List,
+  Mountain,
+  Route as RouteIcon,
 } from 'lucide-react'
 import type { Map as MapGL, StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import roadGeometry from './roadGeometry.json'
 import {
   LARGE,
   filterRoads,
   fmt,
   roadName,
+  regionName,
   type Bounds,
   type Point,
   type RoadFilter,
@@ -38,7 +42,20 @@ import {
   villageData,
 } from './mapLayers'
 
-const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL
+// Amazon Location v2 styles can draw shaded relief and contour lines. Terrain mode asks for both
+// unless the configured URL already chooses; road mode uses the style as configured.
+function detailed(url?: string) {
+  if (!url || !/^https:\/\/maps\.geo\.[\w-]+\.amazonaws\.com\/v2\/styles\//.test(url)) return url
+  const u = new URL(url)
+  if (!u.searchParams.has('terrain')) u.searchParams.set('terrain', 'Hillshade')
+  if (!u.searchParams.has('contour-density')) u.searchParams.set('contour-density', 'Medium')
+  return u.href
+}
+// Amazon Standard layers revealed EARLIER zoom levels sooner in Road map mode.
+const DETAIL =
+  /^(road_(?!label_service|service|path|oneway)|rail_road|water_waterway|water_label|landuse_(?!public-complex$)|shield_|place_label|poi_|airport_label|nationalpark_label)/
+const EARLIER = 4
+const configuredStyle: string | undefined = import.meta.env.VITE_MAP_STYLE_URL
 const mapKey = import.meta.env.VITE_MAP_API_KEY
 
 const west = 75.9375,
@@ -55,9 +72,16 @@ const corners: [Coordinate, Coordinate, Coordinate, Coordinate] = [
 const xy = ({ lon, lat }: Point) => [lon, (-180 / Math.PI) * Math.asinh(Math.tan((lat * Math.PI) / 180))]
 type Base = 'osm' | 'topo' | 'satellite' | 'relief'
 const bases: [Base, string][] = [
-  ['osm', 'Standard'],
-  ['topo', 'Topographic'],
+  ['osm', 'Road map'],
+  ['topo', 'Terrain'],
   ['satellite', 'Satellite'],
+]
+// The two main map modes. Road map: streets, highways and places, like a navigation map.
+// Terrain: relief, contours and peaks for reading the geography of passes and valleys.
+type Mode = 'roads' | 'terrain'
+const modes: [Mode, string][] = [
+  ['roads', 'Road map'],
+  ['terrain', 'Terrain'],
 ]
 const tileSources = {
   osm: {
@@ -165,6 +189,25 @@ const priority = [
   'N_KOTHI',
 ]
 // Schematic bends for the small demo network. Always preserve graph endpoints.
+// Real road shapes for the demo roads, from OpenStreetMap via scripts/road_geometry.py. Used only
+// when a road's end places match, so other scenarios that reuse an ID keep the schematic curve.
+const realRoads = roadGeometry.roads as Record<string, { u: string; v: string; coordinates: number[][] }>
+function realRoute(e: Road, project: (p: Point) => number[], a: number[], b: number[]) {
+  // A scenario's own road shape (e.g. statewide networks built from OSM) wins over the demo file.
+  const g = realRoads[e.id]
+  const pts = e.path?.length
+    ? e.path
+    : g && ((g.u === e.u && g.v === e.v) || (g.u === e.v && g.v === e.u))
+      ? g.u === e.u
+        ? g.coordinates
+        : [...g.coordinates].reverse()
+      : undefined
+  if (!pts) return
+  // Start and end at the place markers: some sit off the mapped road (e.g. a portal or village).
+  let d = 'M' + a
+  for (const [lon, lat] of pts) d += ' L' + project({ lon, lat })
+  return d + ' L' + b
+}
 function route(a: number[], b: number[], id: string, illustrated: boolean) {
   const [x, y] = a,
     dx = b[0] - x,
@@ -227,6 +270,20 @@ export function Network({
   const gl = useRef<MapGL | null>(null)
   const [style, setStyle] = useState<string | undefined>(configuredStyle)
   const [base, setBase] = useState<Base>('osm')
+  // Amazon styles switch by URL; the built-in basemap switches tile sets.
+  const [mode, setMode] = useState<Mode>('roads')
+  const styleUrl = style && (mode === 'terrain' ? detailed(style) : style)
+  const currentMode: Mode | undefined = style
+    ? mode
+    : base === 'osm'
+      ? 'roads'
+      : base === 'topo'
+        ? 'terrain'
+        : undefined
+  function chooseMode(next: Mode) {
+    setMode(next)
+    if (!style) setBase(next === 'roads' ? 'osm' : 'topo')
+  }
   const tiles = base !== 'relief'
   const [expanded, expand] = useState(false)
   const [layers, setLayers] = useState({
@@ -296,7 +353,7 @@ export function Network({
           }
           return { url }
         },
-        style: style || basemap(base),
+        style: styleUrl || basemap(base),
         minZoom: style || !tiles ? undefined : 3,
         bounds,
         fitBoundsOptions: { padding: element.current!.clientWidth < 560 ? 29 : 42, maxZoom: 14 },
@@ -315,6 +372,41 @@ export function Network({
         if (style) setStyle(undefined)
         else if (tiles) setBase('relief')
       })
+      if (style)
+        m.on('load', () => {
+          // Road map detail: the Amazon tiles at state scale already carry villages, rivers,
+          // rail and smaller roads, but the style hides them until zoom 10-12. Show them earlier.
+          if (mode === 'roads')
+            for (const l of m.getStyle().layers ?? []) {
+              if (!DETAIL.test(l.id) || !('source' in l)) continue
+              const min = l.minzoom ?? 0
+              if (min > 6) m.setLayerZoomRange(l.id, Math.max(6, min - EARLIER), l.maxzoom ?? 24)
+            }
+          // Draw the state outline under the style's labels, as the built-in basemaps do.
+          const below = m.getStyle().layers?.find((l) => l.type === 'symbol')?.id
+          m.addSource('himachal', {
+            type: 'geojson',
+            data: new URL('/himachal.geojson', location.href).href,
+          })
+          m.addLayer(
+            {
+              id: 'himachal-fill',
+              type: 'fill',
+              source: 'himachal',
+              paint: { 'fill-color': '#2f6f62', 'fill-opacity': 0.05 },
+            },
+            below,
+          )
+          m.addLayer(
+            {
+              id: 'himachal-line',
+              type: 'line',
+              source: 'himachal',
+              paint: { 'line-color': '#1b1a14', 'line-width': 2, 'line-dasharray': [4, 2] },
+            },
+            below,
+          )
+        })
       m.touchZoomRotate.disableRotation()
       m.keyboard.disableRotation()
       if (large) {
@@ -359,7 +451,7 @@ export function Network({
       gl.current?.remove()
       gl.current = null
     }
-  }, [s.scenario_id, style, base])
+  }, [s.scenario_id, styleUrl, base])
   // Push road, settlement and selection state into the GPU layers.
   const attention = useRef('')
   useEffect(() => {
@@ -614,7 +706,9 @@ export function Network({
                 )
               })}
             {s.edges.map((e) => {
-              const d = route(positions[e.u], positions[e.v], e.id, demo)
+              const d =
+                realRoute(e, project, positions[e.u], positions[e.v]) ??
+                route(positions[e.u], positions[e.v], e.id, demo)
               const color = working.has(e.id)
                 ? '#e69212'
                 : closed.has(e.id)
@@ -721,6 +815,21 @@ export function Network({
             <Scan />
           </button>
         </div>
+        {!fallback && (
+          <div className="map-mode" role="group" aria-label="Map type">
+            {modes.map(([k, label]) => (
+              <button
+                key={k}
+                aria-pressed={currentMode === k}
+                title={label}
+                onClick={() => chooseMode(k)}
+              >
+                {k === 'roads' ? <RouteIcon /> : <Mountain />}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="north">
           N
           <svg viewBox="0 0 22 24">
@@ -753,7 +862,7 @@ export function Network({
                     <small>Basemap</small>
                     {bases.map(([k, label]) => (
                       <label key={k}>
-                        <input type="radio" name="basemap" checked={base === k} onChange={() => setBase(k)} />
+                        <input type="radio" name="basemap" checked={base === k} onChange={() => (k === 'satellite' ? setBase(k) : chooseMode(k === 'osm' ? 'roads' : 'terrain'))} />
                         {label}
                       </label>
                     ))}
@@ -811,7 +920,10 @@ export function Network({
                 {matches.items.map((e) => (
                   <button className="road-option" key={e.id} onClick={() => roadClick(e)}>
                     <i className={closed.has(e.id) ? 'blocked' : ''} />
-                    {e.id} · {roadName(e)}
+                    <span>
+                      {e.id} · {roadName(e)}
+                      {e.region && <small> · {regionName(s, e.region)}</small>}
+                    </span>
                   </button>
                 ))}
                 {matches.total > matches.items.length && (

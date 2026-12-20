@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .access import access, served_population
+from .access import AccessTracker, served_population
 from .network import RecoveryNetwork
 from .policies import baseline_order, best_move
 
@@ -46,69 +46,105 @@ def _start(net: RecoveryNetwork, rid: str, now: float, crew_free: list[float], c
     return Job(rid, now, end, used, "")
 
 
+def crew_pools(
+    net: RecoveryNetwork, crews: int, crews_by_region: dict[str, int] | None = None
+) -> dict[str, tuple[int, set[str]]]:
+    """Crew pools as {name: (crews, road ids)}. One shared pool unless crews are given per district.
+
+    With district pools a crew only works roads in its own district. Roads in a district with no crews are
+    never started (they end up deferred).
+    """
+    if not crews_by_region:
+        return {"": (crews, set(net.closed))}
+    pools = {r: (n, set[str]()) for r, n in crews_by_region.items() if n > 0}
+    for rid, road in net.closed.items():
+        if road.region in pools:
+            pools[road.region][1].add(rid)
+    return pools
+
+
 def schedule(
     net: RecoveryNetwork,
     crews: int,
     horizon: float,
     strategy: str,
     baseline: str = "highway_class",
+    crews_by_region: dict[str, int] | None = None,
 ) -> tuple[list[Job], list[str]]:
-    """Return (jobs, deferred road ids). ``strategy`` is 'baseline' or 'optimized'."""
-    crew_free = [0.0] * crews
+    """Return (jobs, deferred road ids). ``strategy`` is 'baseline' or 'optimized'.
+
+    Each crew pool runs its own queue: the baseline order, or optimizer moves restricted to the pool's roads.
+    A pool with nothing worth doing wakes up again whenever any job starts, because opening a road in one
+    district can make a road in another worth clearing.
+    """
+    pools = crew_pools(net, crews, crews_by_region)
+    size = {p: n for p, (n, _) in pools.items()}
+    pool_of = {rid: p for p, (_, rids) in pools.items() for rid in rids}
+    crew_free = {p: [0.0] * n for p, n in size.items()}
     now = 0.0
     jobs: list[Job] = []
     committed: set[str] = set()
     remaining = set(net.closed)
-    order = baseline_order(net, baseline) if strategy == "baseline" else []
-    queue: list[str] = []
-    queue_reason = ""
-    exhausted = False  # optimiser found nothing more worth clearing
+    full_order = baseline_order(net, baseline) if strategy == "baseline" else []
+    order = {p: [r for r in full_order if pool_of.get(r) == p] for p in pools}
+    queue: dict[str, list[str]] = {p: [] for p in pools}
+    reason = dict.fromkeys(pools, "")
+    done = dict.fromkeys(pools, False)  # baseline: order empty; optimized: nothing worth clearing
+
+    def dur(rid: str) -> tuple[float, int]:
+        return net.duration_and_crews(rid, size[pool_of[rid]])
 
     def fits(rid: str) -> bool:
-        return now + net.duration_and_crews(rid, crews)[0] <= horizon + EPS
+        return now + dur(rid)[0] <= horizon + EPS
 
     while remaining:
-        free = sum(1 for t in crew_free if t <= now + EPS)
         started: Job | None = None
-
-        if strategy == "baseline":
-            order = [r for r in order if r in remaining and fits(r)]
-            if order and free >= net.duration_and_crews(order[0], crews)[1]:
-                rid = order[0]
-                started = _start(net, rid, now, crew_free, crews)
-                started = Job(rid, started.start, started.end, started.crews, "baseline order")
-            elif not order:
-                break
-        else:
-            queue = [r for r in queue if r in remaining and fits(r)]
-            if not queue and not exhausted and free > 0:
-                cands = {r for r in remaining if fits(r)}
-                move = best_move(net, committed, cands, crews, horizon - now)
-                if move is None:
-                    exhausted = True
-                else:
-                    queue = list(move.roads)
+        for p in sorted(pools):
+            if done[p]:
+                continue
+            free = sum(1 for t in crew_free[p] if t <= now + EPS)
+            if strategy == "baseline":
+                order[p] = [r for r in order[p] if r in remaining and fits(r)]
+                if not order[p]:
+                    done[p] = True
+                elif free >= dur(order[p][0])[1]:
+                    rid = order[p][0]
+                    job = _start(net, rid, now, crew_free[p], size[p])
+                    started = Job(rid, job.start, job.end, job.crews, "baseline order")
+            else:
+                queue[p] = [r for r in queue[p] if r in remaining and fits(r)]
+                if not queue[p] and free > 0:
+                    cands = {r for r in remaining if pool_of.get(r) == p and fits(r)}
+                    move = best_move(net, committed, cands, size[p], horizon - now)
+                    if move is None:
+                        done[p] = True
+                        continue
+                    queue[p] = list(move.roads)
                     if len(move.roads) == 1:
-                        queue_reason = f"reconnects {move.gain:,} people"
+                        reason[p] = f"reconnects {move.gain:,} people"
                     else:
-                        queue_reason = (
+                        reason[p] = (
                             f"with {', '.join(move.roads)}: together reconnect {move.gain:,} people"
                         )
-            for rid in queue:
-                if free >= net.duration_and_crews(rid, crews)[1]:
-                    job = _start(net, rid, now, crew_free, crews)
-                    started = Job(rid, job.start, job.end, job.crews, queue_reason)
-                    break
-            if exhausted and not queue:
+                for rid in queue[p]:
+                    if free >= dur(rid)[1]:
+                        job = _start(net, rid, now, crew_free[p], size[p])
+                        started = Job(rid, job.start, job.end, job.crews, reason[p])
+                        break
+            if started is not None:
                 break
 
         if started is not None:
             jobs.append(started)
             remaining.discard(started.road_id)
             committed.add(started.road_id)
+            if strategy != "baseline":
+                done = dict.fromkeys(pools, False)  # gains elsewhere may have changed
             continue
+        if all(done.values()):
+            break
 
-        future = sorted(t for t in crew_free if t > now + EPS)
+        future = sorted(t for p in pools for t in crew_free[p] if t > now + EPS)
         if not future:
             break
         now = future[0]
@@ -123,8 +159,7 @@ def evaluate(
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
     """Steps (by completion time), metrics and an access timeline for one plan."""
     target = served_population(net, net.closed)
-    opened: set[str] = set()
-    state = access(net, opened)
+    state = AccessTracker(net)
     initial = state.served_population
     hospital_time: dict[str, float] = dict.fromkeys(state.hospital_blocks, 0.0)
     timeline = [{"hour": 0, "connected_pop": initial}]
@@ -135,10 +170,8 @@ def evaluate(
     crew_hours = 0.0
 
     for i, job in enumerate(sorted(jobs, key=lambda j: (j.end, j.start, j.road_id)), start=1):
-        opened.add(job.road_id)
-        before = state.served_blocks
-        state = access(net, opened)
-        for b in state.hospital_blocks:
+        newly_served = state.open(job.road_id)
+        for b in state.last_hospital:
             hospital_time.setdefault(b, job.end)
         area += last_pop * (job.end - last_t)
         newly = state.served_population - last_pop
@@ -146,9 +179,7 @@ def evaluate(
         crew_hours += (job.end - job.start) * job.crews
         if full_access is None and last_pop >= target:
             full_access = job.end
-        reconnected = sorted(
-            v for b in state.served_blocks - before for v in net.blocks[b].villages
-        )
+        reconnected = sorted(v for b in newly_served for v in net.blocks[b].villages)
         steps.append(
             {
                 "step": i,

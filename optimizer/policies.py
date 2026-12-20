@@ -3,7 +3,7 @@
 * Baselines: clear in report order, or by road importance class (highway first).
 * Optimised: greedy marginal gain per crew-hour, with a lookahead for roads that only help once another road is
   also cleared. Lookahead candidates ("bundles") come from a cheapest-path search: open roads cost 0, closed roads
-  cost their crew-hours. Every candidate's gain is then computed exactly with :func:`access.served_population`.
+  cost their crew-hours. Every candidate's gain is then computed exactly with :class:`access.AccessBase` (equal to a full :func:`access.access` rebuild).
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import heapq
 from dataclasses import dataclass
 
-from .access import access, served_population
+from .access import AccessBase, access
 from .network import HIGHWAY_PRIORITY, RecoveryNetwork
 
 
@@ -112,13 +112,13 @@ def best_move(
     """
     if not candidates:
         return None
-    base = served_population(net, opened)
+    base = AccessBase(net, opened)
     moves: list[Move] = []
     for rid in sorted(candidates):
-        gain = served_population(net, opened | {rid}) - base
+        gain = base.gain([rid])
         moves.append(Move((rid,), gain, net.crew_hours(rid, crews)))
     for bundle in _bundles(net, opened, candidates, crews):
-        gain = served_population(net, opened | set(bundle)) - base
+        gain = base.gain(bundle)
         cost = sum(net.crew_hours(r, crews) for r in bundle)
         if cost / crews > time_left + 1e-9:
             continue
