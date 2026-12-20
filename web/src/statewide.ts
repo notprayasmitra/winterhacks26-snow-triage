@@ -1,4 +1,4 @@
-import type { Plan, Scenario, Storm } from './model'
+import { sameRoads, type Plan, type Scenario, type Settings, type Storm } from './model'
 
 export const STATEWIDE_ID = 'himachal_statewide'
 // Real OSM roads for the districts listed in config/regions.yaml (network/from_extract.py), with WorldPop
@@ -49,6 +49,15 @@ export async function loadStorms(id: string): Promise<Storm[]> {
 // Python optimizer plans precomputed for every replayed storm (scripts/precompute_plans.py), so the
 // /map page can play a storm back instantly. Empty if the file is missing.
 export type SavedPlan = { storm_end: string; crews: number; shift_hours: number; plan: Plan }
+export function matchingPreset(s: Scenario, c: Settings, storms: Storm[], plans: SavedPlan[]) {
+  const end = s.storm?.end ?? s.meta?.default_storm?.end
+  const storm = storms.find((st) => st.end === end)
+  if (!storm || !sameRoads(storm.closed, c.closed)) return {}
+  const saved = c.byRegion ? undefined : plans.find(
+    (p) => p.storm_end === end && p.crews === c.crews && p.shift_hours === c.hours,
+  )
+  return { storm, saved }
+}
 export async function loadPlans(id: string): Promise<SavedPlan[]> {
   try {
     const data = (await gunzipJson(`/scenarios/${id}_plans.gzip.json`)) as SavedPlan[]

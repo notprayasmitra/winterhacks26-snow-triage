@@ -40,6 +40,9 @@ import {
   defaults,
   fmt,
   randomRoads,
+  splitCrews,
+  MAX_CREWS,
+  MAX_DISTRICT_CREWS,
   regionBounds,
   regionStats,
   stormDate,
@@ -53,7 +56,7 @@ import {
 } from './model'
 import { demo, simulateDemo } from './demo'
 import { fastPlan } from './fastplan'
-import { BUNDLED, DISTRICTS_ID, STATEWIDE_ID, loadBundled, loadPlans, loadStorms, type SavedPlan } from './statewide'
+import { BUNDLED, DISTRICTS_ID, STATEWIDE_ID, loadBundled, loadPlans, loadStorms, matchingPreset, type SavedPlan } from './statewide'
 import { fallbackPlanWarning, RunContext, closureSource } from './RunContext'
 import { MapPage } from './MapPage'
 import { AnalyticsPage } from './AnalyticsPage'
@@ -213,20 +216,6 @@ const offlinePlan = (s: Scenario, c: Settings) =>
 const statewideRequested = new URLSearchParams(location.search).has('statewide')
 const demoRequested = new URLSearchParams(location.search).has('demo')
 const landingId = statewideRequested ? STATEWIDE_ID : DISTRICTS_ID
-// Split crews across districts in proportion to their blocked roads (at least 1 where any are blocked).
-function splitCrews(s: Scenario, closed: string[], total: number): Record<string, number> {
-  const regions = s.regions ?? []
-  const shut = new Set(closed)
-  const blocked = new Map(regions.map((r) => [r.id, 0]))
-  for (const e of s.edges) if (shut.has(e.id) && e.region) blocked.set(e.region, (blocked.get(e.region) ?? 0) + 1)
-  const sum = [...blocked.values()].reduce((a, b) => a + b, 0) || 1
-  const out: Record<string, number> = {}
-  for (const r of regions) {
-    const n = blocked.get(r.id) ?? 0
-    out[r.id] = n ? Math.max(1, Math.round((total * n) / sum)) : 0
-  }
-  return out
-}
 function App() {
   const [online, connect] = useState(!!api.base)
   const [list, setList] = useState<Scenario[]>([demo]),
@@ -235,13 +224,13 @@ function App() {
     [plan, result] = useState<Plan>()
   const [view, setView] = useState<View>(() => fromPath(location.pathname))
   const [dialog, open] = useState(''),
-    [busy, wait] = useState(!!api.base),
+    [busy, wait] = useState(true),
     [error, warn] = useState('')
   const [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false),
     [strategy, strategySet] = useState<Strategy>('optimized')
   const [selected, select] = useState('')
-  const [loading, load] = useState(!!api.base),
+  const [loading, load] = useState(true),
     [booted, setBooted] = useState(false)
   const [area, zoomTo] = useState<{ bounds: Bounds; n: number }>()
   const [scope, setScope] = useState({ region: '', count: 15 })
@@ -288,6 +277,7 @@ function App() {
     if (fromPath(location.pathname) !== next)
       history[replace ? 'replaceState' : 'pushState'](null, '', PATHS[next] + location.search)
     setView(next)
+    if (next !== view) window.scrollTo({ top: 0, behavior: 'instant' })
     document.title = TITLES[next]
   }
   function dashboard() {
@@ -311,6 +301,7 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
   function selectSavedPlan(saved: SavedPlan, storm: Storm, target: 'map' | 'plan', autoPlay = false) {
+    if (busy) return
     const base = bundledStorms?.base ?? s
     const nextS = stormScenario(base, storm, base.regions?.map((r) => r.name).join(', '))
     scenario(nextS)
@@ -331,7 +322,7 @@ function App() {
   const go = (e: MouseEvent, action: () => void) => {
     if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
-    if (!busy) action()
+    if (!busy && !loading) action()
   }
   // nav=false keeps the current page (used when the landing network loads behind /docs or /plan).
   function change(next: Settings, nav = true) {
@@ -388,59 +379,50 @@ function App() {
     if (BUNDLED.has(next.scenario_id)) return
     await run(next, config, false, remote)
   }
-  async function openBundled(id: string, nav = true) {
-    wait(true)
+  async function openBundled(id: string, nav = true, initial = false) {
+    if (!initial) wait(true)
     warn('')
     try {
       const [base, found, saved] = await Promise.all([loadBundled(id), loadStorms(id), loadPlans(id)])
       setBundledStorms({ base, storms: found })
       setSavedPlans(saved)
       await choose(base, online, nav)
+      return true
     } catch (e) {
-      warn((e as Error).message + ' Showing the Manali demo instead.')
+      warn((e as Error).message + ' The requested network could not be loaded.')
+      return false
     } finally {
-      wait(false)
+      if (!initial) wait(false)
     }
   }
   async function boot(remote: boolean) {
     wait(true)
     load(true)
     warn('')
-    if (remote)
-      try {
-        const data = await api.scenarios()
-        setList(data.scenarios)
-        connect(true)
-        await choose(
-          data.scenarios.find((x) => x.scenario_id === data.default_scenario_id) ?? data.scenarios[0],
-          true,
-          false,
-        )
-        if (data.warning)
-          warn('The API is serving the built-in scenario. Saved scenarios are unavailable.')
-        load(false)
-        setBooted(true)
-        return
-      } catch (e) {
-        warn((e as Error).message)
-      }
-    connect(false)
-    setList([demo])
-    await choose(demo, false, false)
-    if (remote)
-      warn(
-        (api.local ? 'Local Python backend unavailable.' : 'API unavailable.') +
-          ' Showing the local demo. Changes stay in this browser.',
-      )
+    // Fetch the catalogue and district data together. Only run the demo optimizer
+    // if the user actually chose the demo or the network download failed.
+    const catalog = remote ? api.scenarios().catch(() => undefined) : undefined
+    const bundled = !demoRequested && !booted && openBundled(landingId, false, true)
+    const [data, loaded] = await Promise.all([catalog, bundled])
+    setList(data?.scenarios ?? [demo])
+    connect(!!data)
+    if (!loaded) {
+      const next = data?.scenarios.find((x) => x.scenario_id === data.default_scenario_id)
+        ?? data?.scenarios[0] ?? demo
+      await choose(next, !!data, false)
+      if (bundled) warn('Could not load the road network. Showing the Manali demo instead.')
+      else if (data?.warning) warn('The API is serving the built-in scenario. Saved scenarios are unavailable.')
+    }
+    if (remote && !data)
+      warn((api.local ? 'Local Python backend unavailable.' : 'API unavailable.') +
+        ' Planning in this browser. Changes stay in this browser.')
+    wait(false)
     load(false)
     setBooted(true)
   }
   useEffect(() => {
     void boot(!!api.base)
   }, [])
-  useEffect(() => {
-    if (booted && !demoRequested) void openBundled(landingId, false)
-  }, [booted])
   // Back and Forward move between pages without reloading.
   useEffect(() => {
     const sync = () => {
@@ -455,15 +437,23 @@ function App() {
     addEventListener('popstate', sync)
     return () => removeEventListener('popstate', sync)
   }, [])
-  // The storm behind the current closures: an explicit replay, or the scenario's default storm.
-  const activeStorm = s.storm?.end ?? s.meta?.default_storm?.end ?? ''
-  // On /map, preload the active storm's precomputed plan (paused at 0 h) when no plan is open yet.
+  // Navigation can attach a matching result, but only an explicit preset click may replace edits.
+  const preset = useMemo(() => {
+    const storms = bundledStorms?.base.scenario_id === s.scenario_id ? bundledStorms.storms : []
+    return matchingPreset(s, c, storms, savedPlans)
+  }, [s, c, bundledStorms, savedPlans])
+  const activeStorm = preset.storm?.end ?? ''
   useEffect(() => {
-    if (view !== 'map' || plan || !savedPlans.length || !bundledStorms || busy) return
-    const target = savedPlans.find((p) => p.storm_end === activeStorm) ?? savedPlans[0]
-    const storm = bundledStorms.storms.find((st) => st.end === target.storm_end)
-    if (storm) selectSavedPlan(target, storm, 'map', false)
-  }, [view, plan, savedPlans, bundledStorms, busy, activeStorm])
+    if ((view !== 'map' && view !== 'plan') || plan || busy || loading) return
+    // /plan without a run shows an empty state (Run optimization); the URL alone cannot
+    // identify the closures and crew edits behind a result, so never attach one there.
+    if (view === 'plan') return
+    if (!preset.saved) return
+    const saved = preset.saved.plan
+    result({ ...saved, meta: { ...saved.meta, precomputed: true } })
+    strategySet('optimized')
+    seek(0)
+  }, [view, plan, preset, busy, loading])
   useEffect(() => {
     if (!playing) return
     // Advance by elapsed wall-clock time on every frame so the slider and clock glide.
@@ -505,6 +495,10 @@ function App() {
   const regions = useMemo(() => regionStats(s, closed, impact.served), [s, closed, impact])
   const bundled = BUNDLED.has(s.scenario_id)
   const regionLabel = (s.regions ?? []).map((r) => r.name).join(', ')
+  const roadLimit = useMemo(() => scope.region
+    ? s.edges.filter((e) => e.region === scope.region).length
+    : s.edges.length, [s, scope.region])
+  const randomCount = Math.min(scope.count, roadLimit)
   function chooseStorm(end: string) {
     if (!bundledStorms) return
     const { base, storms: list } = bundledStorms
@@ -516,9 +510,12 @@ function App() {
     change(on ? { ...c, byRegion: splitCrews(s, c.closed, c.crews) } : { ...c, byRegion: undefined })
   }
   function setRegionCrews(id: string, n: number) {
-    const byRegion = { ...c.byRegion, [id]: n }
+    if (busy) return
+    const other = c.crews - (c.byRegion?.[id] ?? 0)
+    const value = Math.max(other ? 0 : 1, Math.min(MAX_DISTRICT_CREWS, MAX_CREWS - other, n))
+    const byRegion = { ...c.byRegion, [id]: value }
     const crews = Object.values(byRegion).reduce((a, b) => a + b, 0)
-    if (crews < 1) return
+    if (crews === c.crews) return
     change({ ...c, byRegion, crews })
   }
   function focusVillage(v: { lon: number; lat: number }) {
@@ -543,10 +540,11 @@ function App() {
     open(name)
   }
   // Stable identity so the memoized map is not re-rendered on every animation frame.
-  const latest = useRef({ c, change })
-  latest.current = { c, change }
+  const latest = useRef({ c, change, busy })
+  latest.current = { c, change, busy }
   const toggle = useCallback((id: string) => {
-    const { c, change } = latest.current
+    const { c, change, busy } = latest.current
+    if (busy) return
     change({
       ...c,
       closed: c.closed.includes(id) ? c.closed.filter((k) => k !== id) : [...c.closed, id],
@@ -684,7 +682,7 @@ function App() {
             plan={plan}
             savedPlans={savedPlans}
             storms={bundledStorms?.storms ?? []}
-            activeStorm={activeStorm}
+            activeStorm={preset.saved ? activeStorm : ''}
             onSelectSaved={(saved, storm, autoPlay) => selectSavedPlan(saved, storm, 'map', autoPlay)}
             onLoadDistricts={() => void openBundled(DISTRICTS_ID, false)}
             strategy={strategy}
@@ -709,6 +707,8 @@ function App() {
             onToggle={toggle}
             area={area}
             onOpenPlan={review}
+            onRun={() => void run()}
+            busy={busy}
             onOpenAnalytics={openAnalytics}
           />
         ) : view === 'analytics' ? (
@@ -720,7 +720,7 @@ function App() {
               regions={regions}
               savedPlans={savedPlans}
               storms={bundledStorms?.storms ?? []}
-              activeStorm={activeStorm}
+              activeStorm={preset.saved ? activeStorm : ''}
               onOpenSaved={(saved, storm, target) => selectSavedPlan(saved, storm, target, target === 'map')}
               onLoadDistricts={() => void openBundled(DISTRICTS_ID, false)}
               onRunCurrent={() => void run()}
@@ -741,7 +741,11 @@ function App() {
                 <AlertTriangle />
                 {error}
                 <div className="row">
-                  <button disabled={busy} onClick={() => boot(true)}>
+                  <button disabled={busy} onClick={() => {
+                    if (!bundled) return void boot(true)
+                    connect(true)
+                    void run(s, c, true, true)
+                  }}>
                     Retry API
                   </button>
                   {online && (
@@ -860,14 +864,8 @@ function App() {
                         <div>
                           <small>{label}</small>
                           <strong
-                            style={
-                              value.length > 6
-                                ? {
-                                    fontSize:
-                                      'min(clamp(30px, 3.22vw, 54px), ' + 103 / value.length + 'cqw)',
-                                  }
-                                : undefined
-                            }
+                            className={total ? 'with-total' : undefined}
+                            data-digits={Math.min(10, (total ?? value).length)}
                           >
                             {value}
                             {total && <em> / {total}</em>}
@@ -923,6 +921,7 @@ function App() {
                         <label className="storm-select">
                           <span>Storm</span>
                           <select value={activeStorm} onChange={(e) => chooseStorm(e.target.value)} disabled={busy}>
+                            {!activeStorm && <option value="" disabled>Custom closures</option>}
                             {bundledStorms.storms.map((x) => (
                               <option key={x.end} value={x.end}>
                                 {stormDate(x)} · {x.mm} mm · {fmt(x.closed.length)} roads
@@ -933,10 +932,7 @@ function App() {
                       )}
                       <p className="closed-status">
                         <b>{fmt(c.closed.length)}</b> of {fmt(s.edges.length)} roads blocked
-                        {bundledStorms?.storms.find((x) => x.end === activeStorm)?.closed.length === c.closed.length ||
-                        (s.storm && s.storm.closed.length === c.closed.length)
-                          ? ' by this storm'
-                          : ''}. Roads on the map lets you find and toggle them.
+                        {activeStorm ? ' by this storm' : ''}. Use the Roads menu to find and toggle roads.
                       </p>
                       <p className="what-if">Or replace them with random closures (what-if):</p>
                       {s.edges.length > LARGE && (
@@ -946,12 +942,12 @@ function App() {
                             <input
                               type="number"
                               min={1}
-                              max={s.edges.length}
-                              value={scope.count}
+                              max={roadLimit}
+                              value={randomCount}
                               onChange={(e) =>
                                 setScope({
                                   ...scope,
-                                  count: Math.max(1, Math.min(s.edges.length, Math.round(+e.target.value) || 1)),
+                                  count: Math.max(1, Math.min(roadLimit, Math.round(+e.target.value) || 1)),
                                 })
                               }
                             />
@@ -977,11 +973,11 @@ function App() {
                       <div className="row">
                         <button
                           onClick={() =>
-                            change({ ...c, closed: randomRoads(s, scope.count, scope.region) })
+                            change({ ...c, closed: randomRoads(s, randomCount, scope.region) })
                           }
                         >
                           <Shuffle />
-                          Close {fmt(Math.min(scope.count, s.edges.length))} random roads
+                          Close {fmt(randomCount)} random {randomCount === 1 ? 'road' : 'roads'}
                         </button>
                         <button disabled={!c.closed.length} onClick={() => change({ ...c, closed: [] })}>
                           Clear all
@@ -996,10 +992,10 @@ function App() {
                         </h3>
                         <div className="row crew-mode-row">
                           <div className="segmented" role="group" aria-label="Crew deployment">
-                            <button aria-pressed={!c.byRegion} onClick={() => setPooled(false)}>
+                            <button aria-pressed={!c.byRegion} onClick={() => c.byRegion && setPooled(false)}>
                               Shared
                             </button>
-                            <button aria-pressed={!!c.byRegion} onClick={() => setPooled(true)}>
+                            <button aria-pressed={!!c.byRegion} onClick={() => !c.byRegion && setPooled(true)}>
                               By district
                             </button>
                           </div>
@@ -1012,7 +1008,7 @@ function App() {
                         </div>
                         <p className="hint">
                           {c.byRegion
-                            ? `${fmt(c.crews)} crews in total, split by blocked roads. Set each district's crews in the Regions table below; crews never leave their district.`
+                            ? `${fmt(c.crews)} ${c.crews === 1 ? 'crew' : 'crews'} in total. Edit allocations in Regions below (up to 200 per district, 500 overall). Districts with zero crews are deferred.`
                             : 'One pool: any crew can go to any road.'}
                         </p>
                       </div>
@@ -1021,7 +1017,7 @@ function App() {
                       <Counter
                         label="Clearance crews"
                         value={c.crews}
-                        max={s.edges.length > LARGE ? 200 : 50}
+                        max={s.edges.length > LARGE ? MAX_CREWS : 50}
                         icon={<Users />}
                         onChange={(crews) => change({ ...c, crews })}
                       />
@@ -1039,8 +1035,16 @@ function App() {
                       {busy ? `Planning… ${elapsed ? elapsed + ' s' : ''}` : 'Run optimization'}
                       <ArrowRight />
                     </button>
+                    {preset.saved && preset.storm && !busy && !plan && (
+                      <button
+                        className="plain preset-shortcut"
+                        onClick={() => selectSavedPlan(preset.saved!, preset.storm!, 'plan')}
+                      >
+                        View precomputed plan <ArrowRight />
+                      </button>
+                    )}
                     {busy && bundled && (
-                      <p className="hint run-hint">
+                      <p role="status" className="hint run-hint">
                         The Python optimizer takes about 10–30 s on a real network.
                       </p>
                     )}
@@ -1077,7 +1081,7 @@ function App() {
                     stats={regions}
                     focus={focusRegion}
                     crews={c.byRegion}
-                    setCrews={setRegionCrews}
+                    setCrews={busy ? undefined : setRegionCrews}
                     subtitle={closureSource(s, c)}
                   />
                 )}
@@ -1164,7 +1168,7 @@ function App() {
                   {bundledStorms.storms.map((storm) => {
                     const active =
                       bundledStorms.base.scenario_id === s.scenario_id &&
-                      (s.storm ? s.storm.end === storm.end : s.meta?.default_storm?.end === storm.end)
+                      activeStorm === storm.end
                     return (
                       <button
                         key={storm.end}
@@ -1246,7 +1250,7 @@ function App() {
               }}
             >
               <RotateCcw />
-              {api.local ? 'Reload Python scenario' : 'Refresh from API'}
+              {api.local ? 'Reload Python scenario' : 'Reload API scenarios'}
             </button>
           )}
         </Dialog>

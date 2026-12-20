@@ -53,6 +53,8 @@ type Props = {
   onToggle: (id: string) => void
   area?: { bounds: Bounds; n: number }
   onOpenPlan: () => void
+  onRun: () => void
+  busy: boolean
   onOpenAnalytics: () => void
 }
 
@@ -81,6 +83,8 @@ export function MapPage({
   onToggle,
   area,
   onOpenPlan,
+  onRun,
+  busy,
   onOpenAnalytics,
 }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -282,9 +286,14 @@ export function MapPage({
                 </div>
               </section>
             ) : (
-              <p className="hint sidebar-note">
-                Select any storm above to animate its precomputed recovery sequence on the map.
-              </p>
+              <section className="sidebar-section">
+                <p className="hint sidebar-note">
+                  Run the current settings or select a storm above to replace them with a saved simulation.
+                </p>
+                <button className="yellow" disabled={busy} onClick={onRun}>
+                  <Play /> {busy ? 'Planning…' : 'Run optimization'}
+                </button>
+              </section>
             )}
           </div>
         </aside>

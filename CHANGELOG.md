@@ -5,6 +5,13 @@ Agents: read this file after every `git pull`/`fetch`/merge or branch switch, an
 
 ## [Unreleased]
 
+### Fixed (Frontend QA and playback)
+- Kept recovery cards and map playback metrics stable as counts change. Adjusted phone layouts, chart controls, storm dates and hover details.
+- Opening Storm map keeps custom closures and crew settings. Saved results require an exact match on the network, storm, road IDs, shift and shared crew count. Added an explicit precomputed shortcut and skipped the unused demo plan at startup.
+- District splits preserve the available crew count and respect the API limits. CSV reports include district allocations. Random closures are capped at the roads in the chosen district.
+- Removed the inline Amazon Location key from both build configurations. Set `VITE_MAP_API_KEY` in GitHub Actions secrets or the Amplify build environment. Without it, the app uses its built-in basemap.
+- Added regression tests in `web/tests/recovery.test.ts` and a release checklist in `web/README.md`.
+
 ### Fixed (Recovery plan navigation & fallback alert)
 - `web/src/main.tsx` and `web/src/RunContext.tsx` (`fallbackPlanWarning`): navigating straight to `/plan` (via URL or clicking **Recovery plan** in the sidebar without running a simulation first) no longer auto-triggers an optimization run or bounces back to `/`. Instead `/plan` renders a clean empty state prompting **Run optimization** or **Edit scenario**. The `"The API could not plan this network (...). Showing the browser heuristic instead, not the Python optimizer."` banner now appears only when an optimization run actually fails over to the browser fallback (`browser_fast` or `browser_demo`). Covered by a unit test in `web/tests/statewide.test.ts`.
 

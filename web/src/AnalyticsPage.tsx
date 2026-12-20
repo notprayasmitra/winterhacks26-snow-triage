@@ -174,7 +174,9 @@ export function AnalyticsPage({
     return optCleared
   }, [s.edges, plan])
 
-  const hoveredRow = benchmark.find((r) => r.storm.end === hovered)
+  const highlighted = benchmark.find((r) => r.storm.end === hovered)
+    ?? benchmark.find((r) => r.storm.end === activeStorm)
+    ?? benchmark[0]
 
   return (
     <div className="analytics-page">
@@ -261,7 +263,7 @@ export function AnalyticsPage({
               </div>
             </div>
             <p className="run-caption">
-              6 ERA5-Land storms on 4 districts · {averages.crews} shared crews · {averages.hours} h shift ·{' '}
+              {averages.count} ERA5-Land storms on 4 districts · {averages.crews} shared crews · {averages.hours} h shift ·{' '}
               {activeMetric.note}
             </p>
 
@@ -317,19 +319,19 @@ export function AnalyticsPage({
                 </div>
               </div>
 
-              {hoveredRow && (
-                <div className="bar-hover-summary">
-                  <strong>
-                    {stormDate(hoveredRow.storm)} ({hoveredRow.storm.mm} mm ·{' '}
-                    {fmt(hoveredRow.storm.closed.length)} blocked roads)
-                  </strong>
-                  <span>
-                    Highway first: {fmt(+hoveredRow.baseVal[metric].toFixed(1))}
-                    {activeMetric.unit} · Optimized: {fmt(+hoveredRow.optVal[metric].toFixed(1))}
-                    {activeMetric.unit} · Click bar to play on map
-                  </span>
-                </div>
-              )}
+              <div className="bar-summaries">
+                {benchmark.map((row) => (
+                  <div key={row.storm.end} className="bar-hover-summary" aria-hidden={row !== highlighted}>
+                    <strong>
+                      {stormDate(row.storm)} ({row.storm.mm} mm · {fmt(row.storm.closed.length)} blocked roads)
+                    </strong>
+                    <span>
+                      Highway first {fmt(+row.baseVal[metric].toFixed(1))}{activeMetric.unit} · Optimized{' '}
+                      {fmt(+row.optVal[metric].toFixed(1))}{activeMetric.unit} · Select a bar to play on the map
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="bench-table-wrap">

@@ -1,5 +1,5 @@
 import { CloudSnow, Construction, Cpu, HardHat, Map as MapIcon, Timer } from 'lucide-react'
-import { fmt, stormDate, type Plan, type Scenario, type Settings } from './model'
+import { fmt, sameRoads, stormDate, type Plan, type Scenario, type Settings } from './model'
 import { BUNDLED } from './statewide'
 
 // Which simulation the numbers on screen belong to: network, storm, closures, crews, shift and engine.
@@ -24,21 +24,15 @@ export function fallbackPlanWarning(plan?: Plan, apiError = ''): string {
   return `The API could not plan this network (${apiError}). Showing the browser heuristic instead, not the Python optimizer.`
 }
 
-const sameSet = (a: string[], b: string[]) => {
-  if (a.length !== b.length) return false
-  const set = new Set(a)
-  return b.every((id) => set.has(id))
-}
-
 // "Storm 2 Feb 2024 · 31.9 mm", or how the closures differ from the storm they started from.
 export function closureSource(s: Scenario, c: Settings) {
   const storm = s.storm ?? s.meta?.default_storm
   const stormClosed = s.storm?.closed ?? s.default_closed_road_ids
   if (storm) {
     const label = `Storm ${stormDate(storm)} · ${storm.mm} mm`
-    return stormClosed && sameSet(stormClosed, c.closed) ? label : `Edited closures (from ${label})`
+    return stormClosed && sameRoads(stormClosed, c.closed) ? label : `Edited closures (from ${label})`
   }
-  return s.default_closed_road_ids && sameSet(s.default_closed_road_ids, c.closed)
+  return s.default_closed_road_ids && sameRoads(s.default_closed_road_ids, c.closed)
     ? 'Default closures'
     : 'Custom closures'
 }
@@ -67,7 +61,12 @@ export function runFacts(s: Scenario, c: Settings, plan?: Plan) {
 // One line of text, for chart captions and exports.
 export const runSummary = (s: Scenario, c: Settings, plan?: Plan) =>
   runFacts(s, c, plan)
-    .map((f) => (f.key === 'closed' ? f.text + ' roads closed' : f.key === 'crews' ? f.text.replace(' · ', ' crews · ') : f.key === 'shift' ? f.text + ' shift' : f.text))
+    .map((f) => {
+      if (f.key === 'closed') return f.text + (c.closed.length === 1 ? ' road closed' : ' roads closed')
+      if (f.key === 'crews') return f.text.replace(' · ', c.crews === 1 ? ' crew · ' : ' crews · ')
+      if (f.key === 'shift') return f.text + ' shift'
+      return f.text
+    })
     .join(' · ')
 
 export function RunContext({ s, c, plan, title }: { s: Scenario; c: Settings; plan?: Plan; title?: string }) {
